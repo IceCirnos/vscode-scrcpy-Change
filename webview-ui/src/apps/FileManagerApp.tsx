@@ -21,6 +21,7 @@ import {
 import { DeviceSelector } from '../components/DeviceSelector';
 import { useVSCodeMessages } from '../hooks';
 import type { DeviceFsEntry, DeviceListItem, ExtensionMessage } from '../types';
+import { t } from '../i18n';
 import '../styles/fileManager.css';
 
 type InitialState = {
@@ -29,7 +30,7 @@ type InitialState = {
 };
 
 function getInitialState(): InitialState {
-    return (window as any).__VSCODE_SCRCPY_INITIAL_STATE__ ?? {};
+    return window.__VSCODE_SCRCPY_INITIAL_STATE__ ?? {};
 }
 
 function normalizePath(p: string): string {
@@ -121,7 +122,7 @@ export default function FileManagerApp() {
                 case 'fm-delete-result':
                     showTempStatus({
                         level: message.success ? 'success' : 'error',
-                        message: message.success ? 'Deleted.' : message.message,
+                        message: message.success ? t('Deleted.') : message.message,
                     });
                     if (message.success) {
                         setRefreshSeq((s) => s + 1);
@@ -174,13 +175,13 @@ export default function FileManagerApp() {
 
     const quickAccess = useMemo(
         () => [
-            { label: 'Internal storage', icon: HardDrive, path: '/sdcard' },
-            { label: 'Download', icon: Download, path: '/sdcard/Download' },
-            { label: 'DCIM', icon: Image, path: '/sdcard/DCIM' },
-            { label: 'Pictures', icon: Image, path: '/sdcard/Pictures' },
-            { label: 'Movies', icon: Film, path: '/sdcard/Movies' },
-            { label: 'Music', icon: Music, path: '/sdcard/Music' },
-            { label: 'Documents', icon: FileText, path: '/sdcard/Documents' },
+            { label: t('Internal storage'), icon: HardDrive, path: '/sdcard' },
+            { label: t('Download'), icon: Download, path: '/sdcard/Download' },
+            { label: t('DCIM'), icon: Image, path: '/sdcard/DCIM' },
+            { label: t('Pictures'), icon: Image, path: '/sdcard/Pictures' },
+            { label: t('Movies'), icon: Film, path: '/sdcard/Movies' },
+            { label: t('Music'), icon: Music, path: '/sdcard/Music' },
+            { label: t('Documents'), icon: FileText, path: '/sdcard/Documents' },
         ],
         []
     );
@@ -211,7 +212,7 @@ export default function FileManagerApp() {
             setCurrentPath(next);
             if (!selectedDeviceId) {
                 setEntries([]);
-                setError('Select a device to browse files.');
+                setError(t('Select a device to browse files.'));
             }
         },
         [selectedDeviceId]
@@ -225,11 +226,11 @@ export default function FileManagerApp() {
             }
 
             if (!selectedDeviceId) {
-                showTempStatus({ level: 'error', message: 'Select a device first.' });
+                showTempStatus({ level: 'error', message: t('Select a device first.') });
                 return;
             }
 
-            showPendingStatus('Opening…');
+            showPendingStatus(t('Opening…'));
             postMessage({
                 command: 'fm-open-file',
                 path: entry.path,
@@ -244,7 +245,7 @@ export default function FileManagerApp() {
             if (entry.isDir) return;
 
             if (!selectedDeviceId) {
-                showTempStatus({ level: 'error', message: 'Select a device first.' });
+                showTempStatus({ level: 'error', message: t('Select a device first.') });
                 return;
             }
 
@@ -260,7 +261,7 @@ export default function FileManagerApp() {
         if (!deleteConfirmEntry || !selectedDeviceId) return;
         const entry = deleteConfirmEntry;
         setDeleteConfirmEntry(null);
-        showPendingStatus('Deleting…');
+        showPendingStatus(t('Deleting…'));
         postMessage({
             command: 'fm-delete',
             path: entry.path,
@@ -292,18 +293,19 @@ export default function FileManagerApp() {
                     className="fm-modal-overlay"
                     role="dialog"
                     aria-modal="true"
-                    aria-label="Confirm delete"
+                    aria-label={t('Confirm delete')}
                     onMouseDown={(e) => {
                         // click outside closes
                         if (e.target === e.currentTarget) cancelDelete();
                     }}
                 >
                     <div className="fm-modal" role="document">
-                        <div className="fm-modal-title">Delete file?</div>
+                        <div className="fm-modal-title">{t('Delete file?')}</div>
                         <div className="fm-modal-body">
-                            This will permanently delete{' '}
-                            <span className="fm-modal-mono">{deleteConfirmEntry.name}</span> from
-                            the device.
+                            {t(
+                                'This will permanently delete {0} from the device.',
+                                deleteConfirmEntry.name
+                            )}
                         </div>
                         <div className="fm-modal-actions">
                             <button
@@ -311,14 +313,14 @@ export default function FileManagerApp() {
                                 onClick={cancelDelete}
                                 type="button"
                             >
-                                Cancel
+                                {t('Cancel')}
                             </button>
                             <button
                                 className="fm-btn danger focus-ring"
                                 onClick={confirmDelete}
                                 type="button"
                             >
-                                Delete
+                                {t('Delete')}
                             </button>
                         </div>
                     </div>
@@ -331,9 +333,9 @@ export default function FileManagerApp() {
                         <Folder size={14} />
                     </div>
                     <div className="fm-title-text">
-                        <div className="fm-title-primary">Device File Manager</div>
+                        <div className="fm-title-primary">{t('Device File Manager')}</div>
                         <div className="fm-title-secondary">
-                            Browse folders on your connected Android device
+                            {t('Browse folders on your connected Android device')}
                         </div>
                     </div>
                 </div>
@@ -348,7 +350,7 @@ export default function FileManagerApp() {
                     />
                     <button
                         className="fm-icon-btn focus-ring"
-                        title="Refresh"
+                        title={t('Refresh')}
                         onClick={() => requestList(currentPath)}
                         disabled={!selectedDeviceId || loading}
                     >
@@ -360,7 +362,7 @@ export default function FileManagerApp() {
             <div className="fm-body">
                 <aside className="fm-sidebar">
                     <div className="fm-sidebar-section">
-                        <div className="fm-sidebar-title">Quick access</div>
+                        <div className="fm-sidebar-title">{t('Quick access')}</div>
                         <div className="fm-nav">
                             {quickAccess.map((item) => {
                                 const Icon = item.icon;
@@ -387,14 +389,14 @@ export default function FileManagerApp() {
                     <div className="fm-sidebar-hint">
                         {selectedDeviceId ? (
                             <>
-                                <div className="fm-hint-label">Device</div>
+                                <div className="fm-hint-label">{t('Device')}</div>
                                 <div className="fm-hint-value">{selectedDeviceId}</div>
                             </>
                         ) : (
                             <>
-                                <div className="fm-hint-label">No device selected</div>
+                                <div className="fm-hint-label">{t('No device selected')}</div>
                                 <div className="fm-hint-value">
-                                    Connect a device and pick it from the dropdown.
+                                    {t('Connect a device and pick it from the dropdown.')}
                                 </div>
                             </>
                         )}
@@ -405,7 +407,7 @@ export default function FileManagerApp() {
                     <div className="fm-toolbar">
                         <button
                             className="fm-icon-btn focus-ring"
-                            title="Up"
+                            title={t('Up')}
                             onClick={() => navigateTo(parentPath(currentPath))}
                             disabled={!selectedDeviceId || !canGoUp || loading}
                         >
@@ -430,7 +432,7 @@ export default function FileManagerApp() {
                             <Search size={14} />
                             <input
                                 className="fm-search-input focus-ring"
-                                placeholder="Search in folder…"
+                                placeholder={t('Search in folder…')}
                                 value={query}
                                 onChange={(e) => setQuery(e.target.value)}
                             />
@@ -439,7 +441,7 @@ export default function FileManagerApp() {
 
                     {error && (
                         <div className="fm-alert fm-alert-error">
-                            <div className="fm-alert-title">Couldn’t load folder</div>
+                            <div className="fm-alert-title">{t('Couldn’t load folder')}</div>
                             <div className="fm-alert-body">{error}</div>
                         </div>
                     )}
@@ -470,17 +472,19 @@ export default function FileManagerApp() {
                     <div className="fm-list">
                         {loading && (
                             <div className="fm-empty">
-                                <div className="fm-empty-title">Loading…</div>
+                                <div className="fm-empty-title">{t('Loading…')}</div>
                                 <div className="fm-empty-subtitle">
-                                    Fetching {lastRequestedPathRef.current}
+                                    {t('Fetching {0}', lastRequestedPathRef.current)}
                                 </div>
                             </div>
                         )}
 
                         {!loading && !error && filteredEntries.length === 0 && (
                             <div className="fm-empty">
-                                <div className="fm-empty-title">No items</div>
-                                <div className="fm-empty-subtitle">This folder is empty.</div>
+                                <div className="fm-empty-title">{t('No items')}</div>
+                                <div className="fm-empty-subtitle">
+                                    {t('This folder is empty.')}
+                                </div>
                             </div>
                         )}
 
@@ -509,15 +513,15 @@ export default function FileManagerApp() {
                                     </span>
                                     <span className="fm-row-name">{entry.name}</span>
                                     <span className="fm-row-meta">
-                                        {entry.isDir ? 'Folder' : 'File'}
+                                        {entry.isDir ? t('Folder') : t('File')}
                                     </span>
 
                                     {!entry.isDir && (
                                         <span className="fm-row-actions">
                                             <button
                                                 className="fm-row-action-btn danger focus-ring"
-                                                title="Delete"
-                                                aria-label={`Delete ${entry.name}`}
+                                                title={t('Delete')}
+                                                aria-label={t('Delete {0}', entry.name)}
                                                 onClick={(e) => {
                                                     e.stopPropagation();
                                                     handleDeleteEntry(entry);

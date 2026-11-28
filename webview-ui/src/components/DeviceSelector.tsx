@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { DeviceListItem } from '../types';
+import { t } from '../i18n';
 
 type DropdownPlacement = 'auto' | 'up' | 'down';
 
@@ -28,13 +29,13 @@ function statusToDotClass(status: DeviceListItem['status'] | undefined) {
 function statusToLabel(status: DeviceListItem['status']) {
     switch (status) {
         case 'device':
-            return 'Connected';
+            return t('Connected');
         case 'unauthorized':
-            return 'Unauthorized';
+            return t('Unauthorized');
         case 'offline':
-            return 'Offline';
+            return t('Offline');
         default:
-            return 'Unknown';
+            return t('Unknown');
     }
 }
 
@@ -86,7 +87,7 @@ export const DeviceSelector = memo(function DeviceSelector({
 
     const buttonTitle = selectedDevice
         ? `${selectedDevice.name} (${selectedDevice.id})`
-        : 'Select device';
+        : t('Select device');
 
     return (
         <div className={rootClass} ref={dropdownRef}>
@@ -103,7 +104,7 @@ export const DeviceSelector = memo(function DeviceSelector({
                         aria-hidden="true"
                     />
                     <span className="device-name">
-                        {selectedDevice ? selectedDevice.name : 'Select device'}
+                        {selectedDevice ? selectedDevice.name : t('Select device')}
                     </span>
                 </span>
 
@@ -129,25 +130,27 @@ export const DeviceSelector = memo(function DeviceSelector({
             {isOpen && (
                 <div className="device-dropdown" role="menu">
                     <div className="device-dropdown-header">
-                        <span className="device-dropdown-title">Devices</span>
+                        <span className="device-dropdown-title">{t('Devices')}</span>
                         <button
                             className="device-dropdown-refresh focus-ring"
                             onClick={(e) => {
                                 e.stopPropagation();
                                 onRefresh();
                             }}
-                            title="Refresh device list"
+                            title={t('Refresh device list')}
                             type="button"
                         >
-                            Refresh
+                            {t('Refresh')}
                         </button>
                     </div>
 
                     {devices.length === 0 ? (
                         <div className="device-dropdown-empty">
-                            <div className="device-dropdown-empty-title">No devices found</div>
+                            <div className="device-dropdown-empty-title">
+                                {t('No devices found')}
+                            </div>
                             <div className="device-dropdown-empty-hint">
-                                Connect an Android device via USB and enable USB debugging.
+                                {t('Connect an Android device via USB and enable USB debugging.')}
                             </div>
                         </div>
                     ) : (

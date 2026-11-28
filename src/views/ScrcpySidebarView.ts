@@ -1,6 +1,8 @@
 import * as vscode from 'vscode';
+import { l10n } from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
+import { webviewInitialState } from '../i18n';
 // Type-only: ScrcpyService drags in the @yume-chan protocol stack, ~63% of the
 // bundle, and is loaded on demand in _startStreaming() instead of at activation.
 import type { ScrcpyService } from '../services/ScrcpyService';
@@ -10,6 +12,11 @@ import { DeviceManager } from '../services/DeviceManager';
 import { AppManager } from '../services/AppManager';
 import { AdbShellService } from '../services/AdbShellService';
 import { installApks } from '../services/ApkInstaller';
+import {
+    normalizeDisplayIds,
+    normalizeMirrorSessionSnapshot,
+    type MirrorSessionSnapshot,
+} from '../services/MirrorSession';
 
 export class ScrcpySidebarView {
     public static currentView: ScrcpySidebarView | undefined;
@@ -20,11 +27,13 @@ export class ScrcpySidebarView {
     private readonly _context: vscode.ExtensionContext;
     private _disposables: vscode.Disposable[] = [];
     private _scrcpyService: ScrcpyService | null = null;
-    private readonly _videoForwarder: VideoFrameForwarder;
+    /** One forwarder per mirrored display, so gap/keyframe state never crosses streams. */
+    private readonly _videoForwarders = new Map<number, VideoFrameForwarder>();
     private _deviceInfoService: DeviceInfoService | null = null;
     private _deviceManager: DeviceManager | null = null;
     private _appManager: AppManager | null = null;
     private _persistentMirroringEnabled: boolean = false;
+    private _lastDisplayIds: number[] = [0];
     private _wasStreamingBeforeHidden: boolean = false;
     private _isViewVisible: boolean = true;
     private _adbShellService: AdbShellService;
@@ -41,20 +50,35 @@ export class ScrcpySidebarView {
         ScrcpySidebarView.currentView = new ScrcpySidebarView(webviewView, context);
     }
 
+    /**
+     * Stop the sidebar's stream and describe it so a panel in another window can
+     * take over. Used by the command-palette entry point; the toolbar path sends
+     * a richer snapshot straight from the webview.
+     */
+    public detachSession(): MirrorSessionSnapshot {
+        const wasStreaming = this._scrcpyService?.isActive() ?? false;
+        const deviceId =
+            this._scrcpyService?.getCurrentDeviceId() ??
+            this._deviceManager?.getCurrentDeviceId() ??
+            null;
+        const snapshot: MirrorSessionSnapshot = {
+            deviceId,
+            displayIds: [...this._lastDisplayIds],
+            settings: {},
+            wasStreaming,
+        };
+        this._stopStreaming();
+        this._wasStreamingBeforeHidden = false;
+        this._view.webview.postMessage({ type: 'disconnected' });
+        return snapshot;
+    }
+
     private constructor(view: vscode.WebviewView, context: vscode.ExtensionContext) {
         this._view = view;
         this._extensionUri = context.extensionUri;
         this._context = context;
 
         this._adbShellService = new AdbShellService(context);
-
-        this._videoForwarder = new VideoFrameForwarder({
-            postMessage: (message) => this._view.webview.postMessage(message),
-            // In persistent mode the stream stays alive while the view is hidden, but
-            // nothing can be rendered, so the packet is dropped before it is posted.
-            isDeliverable: () => !(this._persistentMirroringEnabled && !this._isViewVisible),
-            requestKeyFrame: () => this._scrcpyService?.requestKeyFrame(),
-        });
 
         this._persistentMirroringEnabled = context.globalState.get<boolean>(
             ScrcpySidebarView.PERSISTENT_MIRRORING_KEY,
@@ -169,11 +193,11 @@ export class ScrcpySidebarView {
                                 error instanceof Error ? error.message : String(error);
                             console.error('Failed to resume streaming:', errorMessage);
                             vscode.window.showErrorMessage(
-                                `Failed to resume streaming: ${errorMessage}`
+                                l10n.t('Failed to resume streaming: {0}', errorMessage)
                             );
                             this._view.webview.postMessage({
                                 type: 'error',
-                                message: `Failed to resume streaming: ${errorMessage}`,
+                                message: l10n.t('Failed to resume streaming: {0}', errorMessage),
                             });
                         }
                     } else if (!this._scrcpyService?.isActive()) {
@@ -197,16 +221,30 @@ export class ScrcpySidebarView {
             async (message) => {
                 switch (message.command) {
                     case 'start':
-                        await this._startStreaming();
+                        await this._startStreaming(message.settings);
                         break;
                     case 'stop':
                         this._stopStreaming();
                         break;
                     case 'video-request-keyframe':
-                        this._scrcpyService?.requestKeyFrame();
+                        this._scrcpyService?.requestKeyFrame(message.displayId);
                         break;
                     case 'video-backpressure':
-                        this._videoForwarder.setSaturated(message.saturated === true);
+                        this._getVideoForwarder(message.displayId ?? 0).setSaturated(
+                            message.saturated === true
+                        );
+                        break;
+                    case 'get-displays':
+                        await this._handleGetDisplays(message.deviceId);
+                        break;
+                    case 'set-displays':
+                        this._lastDisplayIds = normalizeDisplayIds(message.displayIds);
+                        await this._scrcpyService?.updateDisplays(message.displayIds);
+                        break;
+                    case 'open-in-new-window':
+                        await this._openInNewWindow(
+                            normalizeMirrorSessionSnapshot(message.snapshot)
+                        );
                         break;
                     case 'ready':
                         // Send initial device list
@@ -219,13 +257,13 @@ export class ScrcpySidebarView {
                         this._handleKeyEvent(message);
                         break;
                     case 'home':
-                        this._handleHome();
+                        this._handleHome(message.displayId);
                         break;
                     case 'back':
-                        this._handleBack();
+                        this._handleBack(message.displayId);
                         break;
                     case 'app-switch':
-                        this._handleAppSwitch();
+                        this._handleAppSwitch(message.displayId);
                         break;
                     case 'screenshot':
                         this._handleScreenshot();
@@ -261,7 +299,7 @@ export class ScrcpySidebarView {
                         await this._handlePickApkFiles();
                         break;
                     case 'install-apk':
-                        await this._handleInstallApk(message.files);
+                        await this._handleInstallApk(message.files, message.flags);
                         break;
                     // Panels are required lazily so opening the sidebar does not also
                     // parse and evaluate three panels the user may never open.
@@ -293,7 +331,7 @@ export class ScrcpySidebarView {
                         await this._handleOpenCamera();
                         break;
                     case 'screen-power-toggle':
-                        this._handleScreenPowerToggle(message.screenOff);
+                        this._handleScreenPowerToggle(message.screenOff, message.displayId);
                         break;
                     case 'show-touches':
                         await this._handleShowTouches(message.enabled);
@@ -305,7 +343,7 @@ export class ScrcpySidebarView {
                         await this._handleDarkMode(message.enabled);
                         break;
                     case 'paste':
-                        await this._handlePaste(message.text);
+                        await this._handlePaste(message.text, message.displayId);
                         break;
                     case 'check-devices':
                         await this._handleCheckDevices();
@@ -334,11 +372,34 @@ export class ScrcpySidebarView {
         );
     }
 
+    private _getVideoForwarder(displayId: number): VideoFrameForwarder {
+        let forwarder = this._videoForwarders.get(displayId);
+        if (!forwarder) {
+            forwarder = new VideoFrameForwarder({
+                displayId,
+                postMessage: (message) => this._view.webview.postMessage(message),
+                // In persistent mode the stream stays alive while the view is hidden,
+                // but nothing can be rendered, so the packet is dropped before it is posted.
+                isDeliverable: () => !(this._persistentMirroringEnabled && !this._isViewVisible),
+                requestKeyFrame: () => this._scrcpyService?.requestKeyFrame(displayId),
+            });
+            this._videoForwarders.set(displayId, forwarder);
+        }
+        return forwarder;
+    }
+
+    private _clearVideoForwarders(): void {
+        for (const forwarder of this._videoForwarders.values()) {
+            forwarder.reset();
+        }
+        this._videoForwarders.clear();
+    }
+
     private async _handlePickApkFiles(): Promise<void> {
         const picked = await vscode.window.showOpenDialog({
             canSelectMany: true,
-            openLabel: 'Select APK(s)',
-            filters: { 'Android Package': ['apk'] },
+            openLabel: l10n.t('Select APK(s)'),
+            filters: { [l10n.t('Android Package')]: ['apk'] },
         });
 
         if (!picked || picked.length === 0) {
@@ -349,15 +410,16 @@ export class ScrcpySidebarView {
         this._view.webview.postMessage({ type: 'apk-files-selected', paths });
     }
 
-    private async _handleInstallApk(requestedPaths?: string[]): Promise<void> {
+    private async _handleInstallApk(requestedPaths?: string[], flags?: string[]): Promise<void> {
         const deviceId =
             this._scrcpyService?.getCurrentDeviceId() ||
             (await this._deviceManager?.getPreferredDevice()) ||
             null;
 
         if (!deviceId) {
-            const msg =
-                'No Android device connected. Connect a device (adb devices) and try again.';
+            const msg = l10n.t(
+                'No Android device connected. Connect a device (adb devices) and try again.'
+            );
             vscode.window.showErrorMessage(msg);
             this._view.webview.postMessage({
                 type: 'apk-install-result',
@@ -380,8 +442,8 @@ export class ScrcpySidebarView {
         if (apkPaths.length === 0) {
             const picked = await vscode.window.showOpenDialog({
                 canSelectMany: true,
-                openLabel: 'Install APK(s)',
-                filters: { 'Android Package': ['apk'] },
+                openLabel: l10n.t('Install APK(s)'),
+                filters: { [l10n.t('Android Package')]: ['apk'] },
             });
 
             if (!picked || picked.length === 0) {
@@ -393,8 +455,9 @@ export class ScrcpySidebarView {
         }
 
         if (apkPaths.length === 0) {
-            const msg =
-                'No valid APK paths were provided. Please pick APK files from the VS Code dialog.';
+            const msg = l10n.t(
+                'No valid APK paths were provided. Please pick APK files from the VS Code dialog.'
+            );
             vscode.window.showErrorMessage(msg);
             this._view.webview.postMessage({
                 type: 'apk-install-result',
@@ -407,13 +470,13 @@ export class ScrcpySidebarView {
         this._view.webview.postMessage({
             type: 'apk-install-status',
             level: 'info',
-            message: `Installing ${apkPaths.length} APK(s) on ${deviceId}...`,
+            message: l10n.t('Installing {0} APK(s) on {1}...', apkPaths.length, deviceId),
         });
 
         try {
-            await installApks(deviceId, apkPaths);
+            await installApks(deviceId, apkPaths, flags);
 
-            const ok = `Installed ${apkPaths.length} APK(s) on ${deviceId}.`;
+            const ok = l10n.t('Installed {0} APK(s) on {1}.', apkPaths.length, deviceId);
             vscode.window.showInformationMessage(ok);
             this._view.webview.postMessage({
                 type: 'apk-install-result',
@@ -422,7 +485,7 @@ export class ScrcpySidebarView {
             });
         } catch (error) {
             const msg = error instanceof Error ? error.message : String(error);
-            vscode.window.showErrorMessage(`APK install failed: ${msg}`);
+            vscode.window.showErrorMessage(l10n.t('APK install failed: {0}', msg));
             this._view.webview.postMessage({
                 type: 'apk-install-result',
                 success: false,
@@ -446,7 +509,7 @@ export class ScrcpySidebarView {
                 type: 'diagnostic-result',
                 action: 'check-devices',
                 success: result.exitCode === 0,
-                output: output || 'adb devices produced no output.',
+                output: output || l10n.t('adb devices produced no output.'),
             });
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
@@ -471,7 +534,9 @@ export class ScrcpySidebarView {
             const success = kill.exitCode === 0 && start.exitCode === 0;
             const output =
                 [kill.stdout, kill.stderr, start.stdout, start.stderr].filter(Boolean).join('\n') ||
-                (success ? 'adb server restarted.' : 'adb server restart reported no output.');
+                (success
+                    ? l10n.t('adb server restarted.')
+                    : l10n.t('adb server restart reported no output.'));
 
             this._view.webview.postMessage({
                 type: 'diagnostic-result',
@@ -492,10 +557,38 @@ export class ScrcpySidebarView {
         }
     }
 
-    private async _startStreaming() {
+    private async _openInNewWindow(snapshot: MirrorSessionSnapshot): Promise<void> {
+        const wasStreaming = this._scrcpyService?.isActive() ?? false;
+        const deviceId = this._scrcpyService?.getCurrentDeviceId() ?? snapshot.deviceId ?? null;
+        const displayIds = normalizeDisplayIds(
+            snapshot.displayIds?.length ? snapshot.displayIds : this._lastDisplayIds
+        );
+
+        // The sidebar and the new panel must never own the device at the same time.
+        this._stopStreaming();
+        this._wasStreamingBeforeHidden = false;
+        this._view.webview.postMessage({ type: 'disconnected' });
+
+        const { ScrcpyPanel } = await import('../panels/ScrcpyPanel');
+        await ScrcpyPanel.moveToNewWindow(this._context, {
+            ...snapshot,
+            deviceId,
+            displayIds,
+            wasStreaming,
+        });
+    }
+
+    private async _startStreaming(settings?: {
+        maxSize?: number;
+        maxFps?: number;
+        videoBitRate?: number;
+        displayIds?: number[];
+    }) {
         if (this._scrcpyService?.isActive()) {
             return;
         }
+
+        this._lastDisplayIds = normalizeDisplayIds(settings?.displayIds);
 
         // Get preferred device or first available
         const deviceId = (await this._deviceManager?.getPreferredDevice()) || null;
@@ -506,9 +599,10 @@ export class ScrcpySidebarView {
 
         this._scrcpyService = new ScrcpyService(
             {
-                onVideoPacket: this._videoForwarder.handlePacket,
+                onVideoPacket: (packet) =>
+                    this._getVideoForwarder(packet.displayId).handlePacket(packet),
                 onError: (error) => {
-                    vscode.window.showErrorMessage(`Scrcpy Error: ${error}`);
+                    vscode.window.showErrorMessage(l10n.t('Scrcpy Error: {0}', error));
                     this._view.webview.postMessage({
                         type: 'error',
                         message: error,
@@ -535,9 +629,25 @@ export class ScrcpySidebarView {
                         type: 'connected',
                     });
                 },
+                onDisplayConnected: (displayId) => {
+                    this._view.webview.postMessage({
+                        type: 'display-connected',
+                        displayId,
+                    });
+                },
+                onDisplayDisconnected: (displayId) => {
+                    const forwarder = this._videoForwarders.get(displayId);
+                    forwarder?.reset();
+                    this._videoForwarders.delete(displayId);
+                    this._view.webview.postMessage({
+                        type: 'display-disconnected',
+                        displayId,
+                    });
+                },
                 onDisconnected: () => {
                     this._deviceInfoService?.setDevice(null);
                     this._appManager?.setDevice(null);
+                    this._clearVideoForwarders();
                     this._view.webview.postMessage({
                         type: 'disconnected',
                     });
@@ -547,11 +657,11 @@ export class ScrcpySidebarView {
         );
 
         this._view.webview.postMessage({ type: 'connecting' });
-        await this._scrcpyService.start(deviceId);
+        await this._scrcpyService.start(deviceId, settings);
     }
 
     private _stopStreaming() {
-        this._videoForwarder.reset();
+        this._clearVideoForwarders();
         this._scrcpyService?.stop();
         this._scrcpyService = null;
     }
@@ -561,8 +671,8 @@ export class ScrcpySidebarView {
             return;
         }
 
-        const { action, x, y, videoWidth, videoHeight } = message;
-        this._scrcpyService.sendTouchEvent(action, x, y, videoWidth, videoHeight);
+        const { displayId, action, x, y, videoWidth, videoHeight } = message;
+        this._scrcpyService.sendTouchEvent(displayId, action, x, y, videoWidth, videoHeight);
     }
 
     private _handleKeyEvent(message: any) {
@@ -570,35 +680,35 @@ export class ScrcpySidebarView {
             return;
         }
 
-        const { action, keyCode, metaState } = message;
-        this._scrcpyService.sendKeyEvent(action, keyCode, metaState);
+        const { displayId, action, keyCode, metaState } = message;
+        this._scrcpyService.sendKeyEvent(displayId, action, keyCode, metaState);
     }
 
-    private _handleHome() {
+    private _handleHome(displayId?: number) {
         if (!this._scrcpyService) {
             return;
         }
         // Android HOME keycode = 3
-        this._scrcpyService.sendKeyEvent('down', 3, 0);
-        this._scrcpyService.sendKeyEvent('up', 3, 0);
+        this._scrcpyService.sendKeyEvent(displayId, 'down', 3, 0);
+        this._scrcpyService.sendKeyEvent(displayId, 'up', 3, 0);
     }
 
-    private _handleBack() {
+    private _handleBack(displayId?: number) {
         if (!this._scrcpyService) {
             return;
         }
         // Android BACK keycode = 4
-        this._scrcpyService.sendKeyEvent('down', 4, 0);
-        this._scrcpyService.sendKeyEvent('up', 4, 0);
+        this._scrcpyService.sendKeyEvent(displayId, 'down', 4, 0);
+        this._scrcpyService.sendKeyEvent(displayId, 'up', 4, 0);
     }
 
-    private _handleAppSwitch() {
+    private _handleAppSwitch(displayId?: number) {
         if (!this._scrcpyService) {
             return;
         }
         // Android APP_SWITCH keycode = 187
-        this._scrcpyService.sendKeyEvent('down', 187, 0);
-        this._scrcpyService.sendKeyEvent('up', 187, 0);
+        this._scrcpyService.sendKeyEvent(displayId, 'down', 187, 0);
+        this._scrcpyService.sendKeyEvent(displayId, 'up', 187, 0);
     }
 
     private async _handleVolumeUp(): Promise<void> {
@@ -609,7 +719,7 @@ export class ScrcpySidebarView {
 
         if (!deviceId) {
             vscode.window.showWarningMessage(
-                'No Android device connected. Connect a device (adb devices) and try again.'
+                l10n.t('No Android device connected. Connect a device (adb devices) and try again.')
             );
             return;
         }
@@ -621,11 +731,11 @@ export class ScrcpySidebarView {
             );
             if (result.exitCode !== 0) {
                 const details = result.stderr || result.stdout || `exitCode=${result.exitCode}`;
-                vscode.window.showErrorMessage(`Failed to send Volume Up: ${details}`);
+                vscode.window.showErrorMessage(l10n.t('Failed to send Volume Up: {0}', details));
             }
         } catch (error) {
             const msg = error instanceof Error ? error.message : String(error);
-            vscode.window.showErrorMessage(`Failed to send Volume Up: ${msg}`);
+            vscode.window.showErrorMessage(l10n.t('Failed to send Volume Up: {0}', msg));
         }
     }
 
@@ -637,7 +747,7 @@ export class ScrcpySidebarView {
 
         if (!deviceId) {
             vscode.window.showWarningMessage(
-                'No Android device connected. Connect a device (adb devices) and try again.'
+                l10n.t('No Android device connected. Connect a device (adb devices) and try again.')
             );
             return;
         }
@@ -649,11 +759,11 @@ export class ScrcpySidebarView {
             );
             if (result.exitCode !== 0) {
                 const details = result.stderr || result.stdout || `exitCode=${result.exitCode}`;
-                vscode.window.showErrorMessage(`Failed to send Volume Down: ${details}`);
+                vscode.window.showErrorMessage(l10n.t('Failed to send Volume Down: {0}', details));
             }
         } catch (error) {
             const msg = error instanceof Error ? error.message : String(error);
-            vscode.window.showErrorMessage(`Failed to send Volume Down: ${msg}`);
+            vscode.window.showErrorMessage(l10n.t('Failed to send Volume Down: {0}', msg));
         }
     }
 
@@ -665,7 +775,7 @@ export class ScrcpySidebarView {
 
         if (!deviceId) {
             vscode.window.showWarningMessage(
-                'No Android device connected. Connect a device (adb devices) and try again.'
+                l10n.t('No Android device connected. Connect a device (adb devices) and try again.')
             );
             return;
         }
@@ -677,11 +787,11 @@ export class ScrcpySidebarView {
             );
             if (result.exitCode !== 0) {
                 const details = result.stderr || result.stdout || `exitCode=${result.exitCode}`;
-                vscode.window.showErrorMessage(`Failed to lock screen: ${details}`);
+                vscode.window.showErrorMessage(l10n.t('Failed to lock screen: {0}', details));
             }
         } catch (error) {
             const msg = error instanceof Error ? error.message : String(error);
-            vscode.window.showErrorMessage(`Failed to lock screen: ${msg}`);
+            vscode.window.showErrorMessage(l10n.t('Failed to lock screen: {0}', msg));
         }
     }
 
@@ -693,7 +803,7 @@ export class ScrcpySidebarView {
 
         if (!deviceId) {
             vscode.window.showWarningMessage(
-                'No Android device connected. Connect a device (adb devices) and try again.'
+                l10n.t('No Android device connected. Connect a device (adb devices) and try again.')
             );
             return;
         }
@@ -705,25 +815,27 @@ export class ScrcpySidebarView {
             );
             if (result.exitCode !== 0) {
                 const details = result.stderr || result.stdout || `exitCode=${result.exitCode}`;
-                vscode.window.showErrorMessage(`Failed to open camera: ${details}`);
+                vscode.window.showErrorMessage(l10n.t('Failed to open camera: {0}', details));
             }
         } catch (error) {
             const msg = error instanceof Error ? error.message : String(error);
-            vscode.window.showErrorMessage(`Failed to open camera: ${msg}`);
+            vscode.window.showErrorMessage(l10n.t('Failed to open camera: {0}', msg));
         }
     }
 
-    private _handleScreenPowerToggle(screenOff: boolean): void {
+    private _handleScreenPowerToggle(screenOff: boolean, displayId?: number): void {
         if (!this._scrcpyService || !this._scrcpyService.isActive()) {
-            vscode.window.showWarningMessage('Connect to a device before toggling screen power.');
+            vscode.window.showWarningMessage(
+                l10n.t('Connect to a device before toggling screen power.')
+            );
             return;
         }
 
         // Toggle device screen: 0 = off, 2 = normal
-        this._scrcpyService.setScreenPowerMode(screenOff ? 0 : 2);
+        this._scrcpyService.setScreenPowerMode(displayId, screenOff ? 0 : 2);
     }
 
-    private async _handlePaste(text: string): Promise<void> {
+    private async _handlePaste(text: string, displayId?: number): Promise<void> {
         console.log('[ScrcpySidebarView] _handlePaste called', {
             textLength: text?.length ?? 0,
             textPreview: text?.substring(0, 50) ?? 'null',
@@ -733,7 +845,7 @@ export class ScrcpySidebarView {
 
         if (!this._scrcpyService || !this._scrcpyService.isActive()) {
             console.log('[ScrcpySidebarView] _handlePaste aborted - service not active');
-            vscode.window.showWarningMessage('Connect to a device before pasting text.');
+            vscode.window.showWarningMessage(l10n.t('Connect to a device before pasting text.'));
             return;
         }
 
@@ -744,12 +856,12 @@ export class ScrcpySidebarView {
 
         try {
             console.log('[ScrcpySidebarView] Calling scrcpyService.pasteText...');
-            await this._scrcpyService.pasteText(text);
+            await this._scrcpyService.pasteText(text, displayId);
             console.log('[ScrcpySidebarView] pasteText completed successfully');
         } catch (error) {
             const msg = error instanceof Error ? error.message : String(error);
             console.error('[ScrcpySidebarView] pasteText failed:', msg);
-            vscode.window.showErrorMessage(`Failed to paste text: ${msg}`);
+            vscode.window.showErrorMessage(l10n.t('Failed to paste text: {0}', msg));
         }
     }
 
@@ -761,7 +873,7 @@ export class ScrcpySidebarView {
 
         if (!deviceId) {
             vscode.window.showWarningMessage(
-                'No Android device connected. Connect a device (adb devices) and try again.'
+                l10n.t('No Android device connected. Connect a device (adb devices) and try again.')
             );
             return;
         }
@@ -774,11 +886,13 @@ export class ScrcpySidebarView {
             );
             if (result.exitCode !== 0) {
                 const details = result.stderr || result.stdout || `exitCode=${result.exitCode}`;
-                vscode.window.showErrorMessage(`Failed to toggle show touches: ${details}`);
+                vscode.window.showErrorMessage(
+                    l10n.t('Failed to toggle show touches: {0}', details)
+                );
             }
         } catch (error) {
             const msg = error instanceof Error ? error.message : String(error);
-            vscode.window.showErrorMessage(`Failed to toggle show touches: ${msg}`);
+            vscode.window.showErrorMessage(l10n.t('Failed to toggle show touches: {0}', msg));
         }
     }
 
@@ -790,7 +904,7 @@ export class ScrcpySidebarView {
 
         if (!deviceId) {
             vscode.window.showWarningMessage(
-                'No Android device connected. Connect a device (adb devices) and try again.'
+                l10n.t('No Android device connected. Connect a device (adb devices) and try again.')
             );
             return;
         }
@@ -805,11 +919,11 @@ export class ScrcpySidebarView {
             );
             if (result.exitCode !== 0) {
                 const details = result.stderr || result.stdout || `exitCode=${result.exitCode}`;
-                vscode.window.showErrorMessage(`Failed to toggle stay awake: ${details}`);
+                vscode.window.showErrorMessage(l10n.t('Failed to toggle stay awake: {0}', details));
             }
         } catch (error) {
             const msg = error instanceof Error ? error.message : String(error);
-            vscode.window.showErrorMessage(`Failed to toggle stay awake: ${msg}`);
+            vscode.window.showErrorMessage(l10n.t('Failed to toggle stay awake: {0}', msg));
         }
     }
 
@@ -821,7 +935,7 @@ export class ScrcpySidebarView {
 
         if (!deviceId) {
             vscode.window.showWarningMessage(
-                'No Android device connected. Connect a device (adb devices) and try again.'
+                l10n.t('No Android device connected. Connect a device (adb devices) and try again.')
             );
             return;
         }
@@ -834,17 +948,19 @@ export class ScrcpySidebarView {
             );
             if (result.exitCode !== 0) {
                 const details = result.stderr || result.stdout || `exitCode=${result.exitCode}`;
-                vscode.window.showErrorMessage(`Failed to toggle dark mode: ${details}`);
+                vscode.window.showErrorMessage(l10n.t('Failed to toggle dark mode: {0}', details));
             }
         } catch (error) {
             const msg = error instanceof Error ? error.message : String(error);
-            vscode.window.showErrorMessage(`Failed to toggle dark mode: ${msg}`);
+            vscode.window.showErrorMessage(l10n.t('Failed to toggle dark mode: {0}', msg));
         }
     }
 
     private async _handleScreenshot() {
         if (!this._scrcpyService || !this._scrcpyService.isActive()) {
-            vscode.window.showWarningMessage('Connect to a device before taking a screenshot.');
+            vscode.window.showWarningMessage(
+                l10n.t('Connect to a device before taking a screenshot.')
+            );
             this._view?.webview.postMessage({ type: 'screenshot-failed' });
             return;
         }
@@ -863,18 +979,21 @@ export class ScrcpySidebarView {
             });
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
-            vscode.window.showErrorMessage(`Failed to take screenshot: ${message}`);
+            vscode.window.showErrorMessage(l10n.t('Failed to take screenshot: {0}', message));
             this._view?.webview.postMessage({ type: 'screenshot-failed' });
         }
     }
 
     private _handleScreenshotCopied(message: { success?: boolean; error?: string }) {
         if (message.success) {
-            vscode.window.showInformationMessage('Screenshot copied to clipboard');
+            vscode.window.showInformationMessage(l10n.t('Screenshot copied to clipboard'));
             return;
         }
         vscode.window.showErrorMessage(
-            `Failed to copy screenshot: ${message.error || 'clipboard unavailable'}`
+            l10n.t(
+                'Failed to copy screenshot: {0}',
+                message.error || l10n.t('clipboard unavailable')
+            )
         );
     }
 
@@ -882,8 +1001,8 @@ export class ScrcpySidebarView {
         if (!this._scrcpyService) {
             return;
         }
-        const { x, y, deltaX, deltaY, videoWidth, videoHeight } = message;
-        this._scrcpyService.sendScroll(x, y, deltaX, deltaY, videoWidth, videoHeight);
+        const { displayId, x, y, deltaX, deltaY, videoWidth, videoHeight } = message;
+        this._scrcpyService.sendScroll(displayId, x, y, deltaX, deltaY, videoWidth, videoHeight);
     }
 
     private async _handleSelectDevice(deviceId: string) {
@@ -918,7 +1037,7 @@ export class ScrcpySidebarView {
             const errorMessage = error instanceof Error ? error.message : String(error);
             this._view.webview.postMessage({
                 type: 'error',
-                message: `Failed to load apps: ${errorMessage}`,
+                message: l10n.t('Failed to load apps: {0}', errorMessage),
             });
             // Still send empty app list to reset loading state
             this._view.webview.postMessage({
@@ -965,14 +1084,47 @@ export class ScrcpySidebarView {
             const errorMessage = error instanceof Error ? error.message : String(error);
             this._view.webview.postMessage({
                 type: 'error',
-                message: `Failed to launch app: ${errorMessage}`,
+                message: l10n.t('Failed to launch app: {0}', errorMessage),
             });
         }
     }
 
-    /** Resyncs the webview decoder after a gap in the forwarded video stream. */
+    /** Resyncs every webview decoder after a gap in its forwarded video stream. */
     private _resyncVideoStream(): void {
-        this._videoForwarder.resync();
+        for (const forwarder of this._videoForwarders.values()) {
+            forwarder.resync();
+        }
+    }
+
+    private async _handleGetDisplays(deviceId?: string | null): Promise<void> {
+        try {
+            const { ScrcpyService } = await import('../services/ScrcpyService');
+            const probe = new ScrcpyService(
+                {
+                    onVideoPacket: () => {
+                        // Listing displays never produces video.
+                    },
+                    onError: () => {
+                        // Errors are reported to the caller below.
+                    },
+                    onConnected: () => {
+                        // Listing displays never opens a mirror session.
+                    },
+                    onDisconnected: () => {
+                        // Listing displays never opens a mirror session.
+                    },
+                },
+                this._extensionUri.fsPath
+            );
+            const displays = await probe.listDisplays(deviceId);
+            this._view.webview.postMessage({ type: 'display-list', displays });
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            this._view.webview.postMessage({
+                type: 'error',
+                message: l10n.t('Failed to get displays: {0}', message),
+            });
+        }
     }
 
     public dispose() {
@@ -1014,7 +1166,7 @@ export class ScrcpySidebarView {
         html = html.replace(/{{scriptUri}}/g, scriptUri.toString());
         html = html.replace(/{{cspSource}}/g, this._view.webview.cspSource);
         html = html.replace(/{{viewMode}}/g, 'sidebar');
-        html = html.replace(/{{initialState}}/g, '{}');
+        html = html.replace(/{{initialState}}/g, webviewInitialState());
 
         return html;
     }

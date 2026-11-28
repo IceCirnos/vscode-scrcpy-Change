@@ -14,7 +14,7 @@ type InitialState = {
 };
 
 function getInitialState(): InitialState {
-    return (window as any).__VSCODE_SCRCPY_INITIAL_STATE__ ?? {};
+    return window.__VSCODE_SCRCPY_INITIAL_STATE__ ?? {};
 }
 
 export default function App() {

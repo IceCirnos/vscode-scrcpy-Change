@@ -1,5 +1,52 @@
 # Changelog
 
+## [1.3.0] - 2026-11-28
+
+Adds multi-display mirroring, makes the common tools available directly in the
+mirror toolbar, and hardens the Logcat viewer for sustained high-volume streams.
+APK installation now exposes the standard adb switches as a multi-select.
+
+### 🖥️ Multi-Display Mirroring
+
+- Connected displays are detected automatically and can be selected individually.
+- Selected displays are mirrored together in an adaptive grid, with configurable
+  split orientation.
+- Mirrors can be moved into a separate VS Code window, and right-clicking the video
+  surface sends Back to the focused display.
+- Display selection, navigation, and screen-power commands follow the active display.
+
+### 🛠️ Toolbar Tools
+
+- APK Installer, File Manager, ADB Logcat, and ADB Shell are now docked in the
+  mirror toolbar by default instead of living only in the More panel.
+- The toolbar measures its available width and folds only the tools that do not fit
+  back into More, so narrow sidebars keep working without losing the shortcuts.
+
+### 📦 APK Installation
+
+- Added selectable install switches: `-r`, `-d`, `-t`, and `-g`, all enabled by
+  default. Only the checked flags are passed to `adb install` / `adb install-multiple`.
+- Host-side flag validation keeps the install command restricted to those four switches.
+
+### 📄 Logcat
+
+- High-volume logs are batched and throttled, with separate capped buffers and
+  independent match counts for filtered results.
+- Added a raw-log toggle that shows the exact adb output line without changing the
+  formatted view.
+- Level letters were removed from rows; levels remain visible through row colour and
+  the left border, so copied text stays clean.
+- Auto-scroll is now controlled only by its status-bar button. Manual scrolling and
+  fast log bursts no longer switch it off silently.
+- Fixed a virtual-list index race and a scroll/measurement feedback loop that could
+  blank the view or trigger React error #185. A visible error boundary now replaces
+  a blank page if a render error still occurs.
+
+### 🌐 Localization
+
+- Host strings, manifest entries, and webview UI now follow `vscode.env.language`.
+  Simplified Chinese bundles were added for all new surfaces.
+
 ## [1.2.0] - 2026-08-09
 
 Introduces an independent zoom and pan control, direct-to-clipboard screenshot

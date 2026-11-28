@@ -1,4 +1,4 @@
-import { useEffect, useState, type DragEvent } from 'react';
+import { useEffect, useState, type DragEvent, type ReactNode } from 'react';
 import {
     X,
     CloudUpload,
@@ -20,10 +20,14 @@ import {
     Sun,
 } from 'lucide-react';
 import { vscode } from '../vscode';
+import { t } from '../i18n';
+import type { MirrorToolId } from '../types';
 
 interface MorePanelProps {
     onClose: () => void;
     toolbarPosition?: 'top' | 'bottom';
+    /** Tools that did not fit in the toolbar. APK is always shown here. */
+    hiddenTools?: MirrorToolId[];
     // Quick control toggle states (lifted to parent for persistence)
     screenOff: boolean;
     onScreenOffChange: (value: boolean) => void;
@@ -33,10 +37,13 @@ interface MorePanelProps {
     onStayAwakeChange: (value: boolean) => void;
     darkMode: boolean;
     onDarkModeChange: (value: boolean) => void;
+    /** Screen-power commands follow the focused display, like keyboard input. */
+    activeDisplayId?: number;
 }
 
 export function MorePanel({
     onClose,
+    hiddenTools = ['files', 'logcat', 'shell'],
     screenOff,
     onScreenOffChange,
     showTouches,
@@ -45,8 +52,12 @@ export function MorePanel({
     onStayAwakeChange,
     darkMode,
     onDarkModeChange,
+    activeDisplayId,
 }: MorePanelProps) {
     const [selectedApkPaths, setSelectedApkPaths] = useState<string[]>([]);
+    // All switches are on by default, matching the previous -r behaviour plus
+    // downgrade/test/permission grants the user asked for.
+    const [installFlags, setInstallFlags] = useState<string[]>(['-r', '-d', '-t', '-g']);
     const [isDragging, setIsDragging] = useState(false);
     const [installing, setInstalling] = useState(false);
     const [statusMessage, setStatusMessage] = useState<
@@ -62,7 +73,7 @@ export function MorePanel({
                 setSelectedApkPaths(msg.paths);
                 setStatusMessage({
                     level: 'info',
-                    message: `Selected ${msg.paths.length} APK(s)`,
+                    message: t('Selected {0} APK(s)', msg.paths.length),
                 });
             }
 
@@ -70,7 +81,7 @@ export function MorePanel({
                 setInstalling(true);
                 setStatusMessage({
                     level: msg.level ?? 'info',
-                    message: msg.message ?? 'Installing...',
+                    message: msg.message ?? t('Installing...'),
                 });
             }
 
@@ -78,7 +89,9 @@ export function MorePanel({
                 setInstalling(false);
                 setStatusMessage({
                     level: msg.success ? 'info' : 'error',
-                    message: msg.message ?? (msg.success ? 'Install complete.' : 'Install failed.'),
+                    message:
+                        msg.message ??
+                        (msg.success ? t('Install complete.') : t('Install failed.')),
                 });
             }
         };
@@ -111,12 +124,14 @@ export function MorePanel({
             setSelectedApkPaths(paths);
             setStatusMessage({
                 level: 'info',
-                message: `Selected ${paths.length} APK(s)`,
+                message: t('Selected {0} APK(s)', paths.length),
             });
         } else {
             setStatusMessage({
                 level: 'warn',
-                message: "Drag-and-drop doesn't expose file paths here. Click to browse instead.",
+                message: t(
+                    "Drag-and-drop doesn't expose file paths here. Click to browse instead."
+                ),
             });
             handleBrowse();
         }
@@ -139,17 +154,81 @@ export function MorePanel({
         vscode.postMessage({
             command: 'install-apk',
             files: selectedApkPaths.length > 0 ? selectedApkPaths : undefined,
+            flags: installFlags,
         });
+    };
+
+    const toggleInstallFlag = (flag: string) => {
+        setInstallFlags((previous) =>
+            previous.includes(flag) ? previous.filter((item) => item !== flag) : [...previous, flag]
+        );
     };
 
     const removeFile = (index: number) => {
         setSelectedApkPaths((prev) => prev.filter((_, i) => i !== index));
     };
 
+    // Only the tools that were folded out of the bottom bar are listed here.
+    // The APK installer stays available because its pick/drop UI lives in this panel.
+    const additionalTools: Array<{
+        id: MirrorToolId;
+        label: string;
+        description: string;
+        icon: ReactNode;
+        gradient: string;
+        onClick: () => void;
+    }> = [
+        {
+            id: 'files',
+            label: t('File Manager'),
+            description: t('Browse device files'),
+            icon: <FolderOpen size={14} color="var(--vsc-green)" />,
+            gradient:
+                'linear-gradient(to bottom right, rgba(63, 185, 80, 0.2), rgba(63, 185, 80, 0.1))',
+            onClick: () => {
+                vscode.postMessage({ command: 'open-file-manager' });
+                onClose();
+            },
+        },
+        {
+            id: 'logcat',
+            label: t('ADB Logcat'),
+            description: t('Real-time Android device logs'),
+            icon: <BugPlay size={14} color="var(--vsc-blue)" />,
+            gradient:
+                'linear-gradient(to bottom right, rgba(88, 166, 255, 0.2), rgba(88, 166, 255, 0.1))',
+            onClick: () => {
+                vscode.postMessage({ command: 'open-logcat' });
+                onClose();
+            },
+        },
+        {
+            id: 'shell',
+            label: t('ADB Shell'),
+            description: t('Run commands, screenshots, and more'),
+            icon: <Terminal size={14} color="var(--vsc-yellow)" />,
+            gradient:
+                'linear-gradient(to bottom right, rgba(210, 153, 34, 0.2), rgba(210, 153, 34, 0.1))',
+            onClick: () => {
+                vscode.postMessage({ command: 'open-shell-logs' });
+                onClose();
+            },
+        },
+    ];
+    const foldedTools = additionalTools.filter((tool) => hiddenTools.includes(tool.id));
+
+    // Rendered at call time so t() sees the locale set before React mounts.
+    const installFlagOptions = [
+        { flag: '-r', label: t('Replace existing app (-r)') },
+        { flag: '-d', label: t('Allow version downgrade (-d)') },
+        { flag: '-t', label: t('Allow test packages (-t)') },
+        { flag: '-g', label: t('Grant all runtime permissions (-g)') },
+    ];
+
     return (
         <div className="panel-overlay">
             <div className="panel-header">
-                <span className="panel-title">More Options</span>
+                <span className="panel-title">{t('More Options')}</span>
                 <button className="panel-close-btn" onClick={onClose}>
                     <X size={14} />
                 </button>
@@ -188,10 +267,10 @@ export function MorePanel({
                                     color: 'var(--vsc-text)',
                                 }}
                             >
-                                APK Installer
+                                {t('APK Installer')}
                             </div>
                             <div style={{ fontSize: 10, color: 'var(--vsc-text-muted)' }}>
-                                Drop or select APK files to install
+                                {t('Drop or select APK files to install')}
                             </div>
                         </div>
                     </div>
@@ -251,10 +330,10 @@ export function MorePanel({
                                         marginBottom: 4,
                                     }}
                                 >
-                                    Drop APK files here
+                                    {t('Drop APK files here')}
                                 </div>
                                 <div style={{ fontSize: 12, color: 'var(--vsc-text-muted)' }}>
-                                    or click to browse (recommended)
+                                    {t('or click to browse (recommended)')}
                                 </div>
                             </div>
                             <div
@@ -267,8 +346,47 @@ export function MorePanel({
                                 }}
                             >
                                 <Info size={10} />
-                                <span>Supports split APKs and multiple files</span>
+                                <span>{t('Supports split APKs and multiple files')}</span>
                             </div>
+                        </div>
+                    </div>
+
+                    {/* Install switches: checked flags are sent to adb install */}
+                    <div style={{ marginTop: 12 }}>
+                        <div
+                            style={{
+                                fontSize: 12,
+                                fontWeight: 500,
+                                color: 'var(--vsc-text-muted)',
+                                marginBottom: 8,
+                            }}
+                        >
+                            {t('Install options')}
+                        </div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 12px' }}>
+                            {installFlagOptions.map((option) => (
+                                <label
+                                    key={option.flag}
+                                    style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: 4,
+                                        fontSize: 11,
+                                        color: 'var(--vsc-text)',
+                                        cursor: installing ? 'not-allowed' : 'pointer',
+                                        opacity: installing ? 0.6 : 1,
+                                    }}
+                                >
+                                    <input
+                                        type="checkbox"
+                                        checked={installFlags.includes(option.flag)}
+                                        onChange={() => toggleInstallFlag(option.flag)}
+                                        disabled={installing}
+                                        style={{ accentColor: 'var(--vsc-blue)' }}
+                                    />
+                                    {option.label}
+                                </label>
+                            ))}
                         </div>
                     </div>
 
@@ -310,7 +428,7 @@ export function MorePanel({
                                     marginBottom: 8,
                                 }}
                             >
-                                Selected Files:
+                                {t('Selected Files:')}
                             </div>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                                 {selectedApkPaths.map((apkPath, index) => (
@@ -413,191 +531,95 @@ export function MorePanel({
                                 ) : (
                                     <CloudUpload size={14} />
                                 )}
-                                <span>{installing ? 'Installing...' : 'Install APK(s)'}</span>
+                                <span>{installing ? t('Installing...') : t('Install APK(s)')}</span>
                             </button>
                         </div>
                     )}
                 </div>
 
-                {/* Divider */}
-                <div
-                    style={{
-                        height: 1,
-                        background: 'var(--vsc-border)',
-                        margin: '16px 0',
-                    }}
-                />
-
-                {/* Additional Tools */}
-                <div>
-                    <div
-                        style={{
-                            fontSize: 12,
-                            fontWeight: 500,
-                            color: 'var(--vsc-text-muted)',
-                            marginBottom: 8,
-                        }}
-                    >
-                        Additional Tools
-                    </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                        <button
+                {foldedTools.length > 0 && (
+                    <>
+                        {/* Divider */}
+                        <div
                             style={{
-                                width: '100%',
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: 12,
-                                padding: 12,
-                                background: 'transparent',
-                                border: 'none',
-                                borderRadius: 12,
-                                cursor: 'pointer',
-                                transition: 'all 0.15s ease',
-                                textAlign: 'left',
+                                height: 1,
+                                background: 'var(--vsc-border)',
+                                margin: '16px 0',
                             }}
-                            className="setting-item"
-                            onClick={() => {
-                                vscode.postMessage({ command: 'open-file-manager' });
-                                onClose();
-                            }}
-                        >
+                        />
+
+                        {/* Tools that did not fit in the bottom bar */}
+                        <div>
                             <div
                                 style={{
-                                    width: 36,
-                                    height: 36,
-                                    borderRadius: 8,
-                                    background:
-                                        'linear-gradient(to bottom right, rgba(63, 185, 80, 0.2), rgba(63, 185, 80, 0.1))',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    flexShrink: 0,
+                                    fontSize: 12,
+                                    fontWeight: 500,
+                                    color: 'var(--vsc-text-muted)',
+                                    marginBottom: 8,
                                 }}
                             >
-                                <FolderOpen size={14} color="var(--vsc-green)" />
+                                {t('Additional Tools')}
                             </div>
-                            <div style={{ flex: 1 }}>
-                                <div
-                                    style={{
-                                        fontSize: 14,
-                                        fontWeight: 500,
-                                        color: 'var(--vsc-text)',
-                                    }}
-                                >
-                                    File Manager
-                                </div>
-                                <div style={{ fontSize: 10, color: 'var(--vsc-text-muted)' }}>
-                                    Browse device files
-                                </div>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                                {foldedTools.map((tool) => (
+                                    <button
+                                        key={tool.id}
+                                        style={{
+                                            width: '100%',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            gap: 12,
+                                            padding: 12,
+                                            background: 'transparent',
+                                            border: 'none',
+                                            borderRadius: 12,
+                                            cursor: 'pointer',
+                                            transition: 'all 0.15s ease',
+                                            textAlign: 'left',
+                                        }}
+                                        className="setting-item"
+                                        onClick={tool.onClick}
+                                    >
+                                        <div
+                                            style={{
+                                                width: 36,
+                                                height: 36,
+                                                borderRadius: 8,
+                                                background: tool.gradient,
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'center',
+                                                flexShrink: 0,
+                                            }}
+                                        >
+                                            {tool.icon}
+                                        </div>
+                                        <div style={{ flex: 1 }}>
+                                            <div
+                                                style={{
+                                                    fontSize: 14,
+                                                    fontWeight: 500,
+                                                    color: 'var(--vsc-text)',
+                                                }}
+                                            >
+                                                {tool.label}
+                                            </div>
+                                            <div
+                                                style={{
+                                                    fontSize: 10,
+                                                    color: 'var(--vsc-text-muted)',
+                                                }}
+                                            >
+                                                {tool.description}
+                                            </div>
+                                        </div>
+                                        <ChevronRight size={10} color="var(--vsc-text-muted)" />
+                                    </button>
+                                ))}
                             </div>
-                            <ChevronRight size={10} color="var(--vsc-text-muted)" />
-                        </button>
-
-                        <button
-                            style={{
-                                width: '100%',
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: 12,
-                                padding: 12,
-                                background: 'transparent',
-                                border: 'none',
-                                borderRadius: 12,
-                                cursor: 'pointer',
-                                transition: 'all 0.15s ease',
-                                textAlign: 'left',
-                            }}
-                            className="setting-item"
-                            onClick={() => {
-                                vscode.postMessage({ command: 'open-logcat' });
-                                onClose();
-                            }}
-                        >
-                            <div
-                                style={{
-                                    width: 36,
-                                    height: 36,
-                                    borderRadius: 8,
-                                    background:
-                                        'linear-gradient(to bottom right, rgba(88, 166, 255, 0.2), rgba(88, 166, 255, 0.1))',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    flexShrink: 0,
-                                }}
-                            >
-                                <BugPlay size={14} color="var(--vsc-blue)" />
-                            </div>
-                            <div style={{ flex: 1 }}>
-                                <div
-                                    style={{
-                                        fontSize: 14,
-                                        fontWeight: 500,
-                                        color: 'var(--vsc-text)',
-                                    }}
-                                >
-                                    ADB Logcat
-                                </div>
-                                <div style={{ fontSize: 10, color: 'var(--vsc-text-muted)' }}>
-                                    Real-time Android device logs
-                                </div>
-                            </div>
-                            <ChevronRight size={10} color="var(--vsc-text-muted)" />
-                        </button>
-
-                        <button
-                            style={{
-                                width: '100%',
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: 12,
-                                padding: 12,
-                                background: 'transparent',
-                                border: 'none',
-                                borderRadius: 12,
-                                cursor: 'pointer',
-                                transition: 'all 0.15s ease',
-                                textAlign: 'left',
-                            }}
-                            className="setting-item"
-                            onClick={() => {
-                                vscode.postMessage({ command: 'open-shell-logs' });
-                                onClose();
-                            }}
-                        >
-                            <div
-                                style={{
-                                    width: 36,
-                                    height: 36,
-                                    borderRadius: 8,
-                                    background:
-                                        'linear-gradient(to bottom right, rgba(210, 153, 34, 0.2), rgba(210, 153, 34, 0.1))',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    flexShrink: 0,
-                                }}
-                            >
-                                <Terminal size={14} color="var(--vsc-yellow)" />
-                            </div>
-                            <div style={{ flex: 1 }}>
-                                <div
-                                    style={{
-                                        fontSize: 14,
-                                        fontWeight: 500,
-                                        color: 'var(--vsc-text)',
-                                    }}
-                                >
-                                    ADB Shell
-                                </div>
-                                <div style={{ fontSize: 10, color: 'var(--vsc-text-muted)' }}>
-                                    Run commands, screenshots, and more
-                                </div>
-                            </div>
-                            <ChevronRight size={10} color="var(--vsc-text-muted)" />
-                        </button>
-                    </div>
-                </div>
+                        </div>
+                    </>
+                )}
 
                 {/* Divider */}
                 <div
@@ -618,7 +640,7 @@ export function MorePanel({
                             marginBottom: 8,
                         }}
                     >
-                        Quick Controls
+                        {t('Quick Controls')}
                     </div>
                     <div className="settings-quick-actions">
                         <button
@@ -628,7 +650,7 @@ export function MorePanel({
                             <div className="quick-action-icon">
                                 <Volume2 size={16} />
                             </div>
-                            <span className="quick-action-label">Vol Up</span>
+                            <span className="quick-action-label">{t('Vol Up')}</span>
                         </button>
                         <button
                             className="quick-action-btn"
@@ -637,7 +659,7 @@ export function MorePanel({
                             <div className="quick-action-icon">
                                 <Volume1 size={16} />
                             </div>
-                            <span className="quick-action-label">Vol Down</span>
+                            <span className="quick-action-label">{t('Vol Down')}</span>
                         </button>
                         <button
                             className="quick-action-btn"
@@ -646,7 +668,7 @@ export function MorePanel({
                             <div className="quick-action-icon">
                                 <Camera size={16} />
                             </div>
-                            <span className="quick-action-label">Camera</span>
+                            <span className="quick-action-label">{t('Camera')}</span>
                         </button>
                         <button
                             className="quick-action-btn"
@@ -655,7 +677,7 @@ export function MorePanel({
                             <div className="quick-action-icon">
                                 <Lock size={16} />
                             </div>
-                            <span className="quick-action-label">Lock</span>
+                            <span className="quick-action-label">{t('Lock')}</span>
                         </button>
                         <button
                             className={`quick-action-btn ${screenOff ? 'active' : ''}`}
@@ -665,17 +687,18 @@ export function MorePanel({
                                 vscode.postMessage({
                                     command: 'screen-power-toggle',
                                     screenOff: newValue,
+                                    displayId: activeDisplayId,
                                 });
                             }}
-                            title="Toggle device screen on/off while keeping mirror active"
+                            title={t('Toggle device screen on/off while keeping mirror active')}
                         >
                             <div className="quick-action-icon">
                                 <MonitorOff size={16} />
                             </div>
                             <span className="quick-action-label">
-                                Screen{' '}
+                                {t('Screen')}{' '}
                                 <span style={{ color: 'var(--vsc-green)', fontWeight: 500 }}>
-                                    {screenOff ? 'Off' : 'On'}
+                                    {screenOff ? t('Off') : t('On')}
                                 </span>
                             </span>
                         </button>
@@ -686,12 +709,12 @@ export function MorePanel({
                                 onShowTouchesChange(newValue);
                                 vscode.postMessage({ command: 'show-touches', enabled: newValue });
                             }}
-                            title="Show touch indicators on device screen"
+                            title={t('Show touch indicators on device screen')}
                         >
                             <div className="quick-action-icon">
                                 <Hand size={16} />
                             </div>
-                            <span className="quick-action-label">Touches</span>
+                            <span className="quick-action-label">{t('Touches')}</span>
                         </button>
                         <button
                             className={`quick-action-btn ${stayAwake ? 'active' : ''}`}
@@ -700,15 +723,15 @@ export function MorePanel({
                                 onStayAwakeChange(newValue);
                                 vscode.postMessage({ command: 'stay-awake', enabled: newValue });
                             }}
-                            title="Keep device awake while plugged in"
+                            title={t('Keep device awake while plugged in')}
                         >
                             <div className="quick-action-icon">
                                 <Coffee size={16} />
                             </div>
                             <span className="quick-action-label">
-                                Awake{' '}
+                                {t('Awake')}{' '}
                                 <span style={{ color: 'var(--vsc-green)', fontWeight: 500 }}>
-                                    {stayAwake ? 'On' : 'Off'}
+                                    {stayAwake ? t('On') : t('Off')}
                                 </span>
                             </span>
                         </button>
@@ -719,14 +742,14 @@ export function MorePanel({
                                 onDarkModeChange(newValue);
                                 vscode.postMessage({ command: 'dark-mode', enabled: newValue });
                             }}
-                            title="Toggle device dark/light mode"
+                            title={t('Toggle device dark/light mode')}
                         >
                             <div className="quick-action-icon">
                                 {darkMode ? <Moon size={16} /> : <Sun size={16} />}
                             </div>
                             <span className="quick-action-label">
                                 <span style={{ color: 'var(--vsc-green)', fontWeight: 500 }}>
-                                    {darkMode ? 'Dark' : 'Light'}
+                                    {darkMode ? t('Dark') : t('Light')}
                                 </span>
                             </span>
                         </button>

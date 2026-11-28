@@ -1,7 +1,9 @@
 import * as vscode from 'vscode';
+import { l10n } from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import { spawn } from 'child_process';
+import { webviewInitialState } from '../i18n';
 import { DeviceManager } from '../services/DeviceManager';
 import { DeviceFileService } from '../services/DeviceFileService';
 
@@ -30,7 +32,7 @@ export class FileManagerPanel {
 
         const panel = vscode.window.createWebviewPanel(
             FileManagerPanel.viewType,
-            'Device File Manager',
+            l10n.t('Device File Manager'),
             column || vscode.ViewColumn.One,
             {
                 enableScripts: true,
@@ -127,8 +129,9 @@ export class FileManagerPanel {
             null;
 
         if (!deviceId) {
-            const msg =
-                'No Android device connected. Connect a device (adb devices) and try again.';
+            const msg = l10n.t(
+                'No Android device connected. Connect a device (adb devices) and try again.'
+            );
             this._panel.webview.postMessage({ type: 'error', message: msg });
             vscode.window.showErrorMessage(msg);
             return;
@@ -148,7 +151,7 @@ export class FileManagerPanel {
             const msg = error instanceof Error ? error.message : String(error);
             this._panel.webview.postMessage({
                 type: 'error',
-                message: `Failed to list "${dirPath}": ${msg}`,
+                message: l10n.t('Failed to list {0}: {1}', dirPath, msg),
             });
         }
     }
@@ -161,8 +164,9 @@ export class FileManagerPanel {
             null;
 
         if (!deviceId) {
-            const msg =
-                'No Android device connected. Connect a device (adb devices) and try again.';
+            const msg = l10n.t(
+                'No Android device connected. Connect a device (adb devices) and try again.'
+            );
             this._panel.webview.postMessage({
                 type: 'fm-open-result',
                 success: false,
@@ -177,7 +181,7 @@ export class FileManagerPanel {
             this._panel.webview.postMessage({
                 type: 'fm-open-result',
                 success: false,
-                message: 'Missing file path',
+                message: l10n.t('Missing file path'),
             });
             return;
         }
@@ -207,7 +211,7 @@ export class FileManagerPanel {
             this._panel.webview.postMessage({
                 type: 'fm-open-result',
                 success: true,
-                message: 'Opening file...',
+                message: l10n.t('Opening file...'),
             });
         } catch (error) {
             const msg = error instanceof Error ? error.message : String(error);
@@ -216,7 +220,7 @@ export class FileManagerPanel {
                 success: false,
                 message: msg,
             });
-            vscode.window.showErrorMessage(`Failed to open file: ${msg}`);
+            vscode.window.showErrorMessage(l10n.t('Failed to open file: {0}', msg));
         }
     }
 
@@ -228,8 +232,9 @@ export class FileManagerPanel {
             null;
 
         if (!deviceId) {
-            const msg =
-                'No Android device connected. Connect a device (adb devices) and try again.';
+            const msg = l10n.t(
+                'No Android device connected. Connect a device (adb devices) and try again.'
+            );
             this._panel.webview.postMessage({
                 type: 'fm-delete-result',
                 success: false,
@@ -244,7 +249,7 @@ export class FileManagerPanel {
             this._panel.webview.postMessage({
                 type: 'fm-delete-result',
                 success: false,
-                message: 'Missing file path',
+                message: l10n.t('Missing file path'),
             });
             return;
         }
@@ -254,7 +259,7 @@ export class FileManagerPanel {
             this._panel.webview.postMessage({
                 type: 'fm-delete-result',
                 success: true,
-                message: 'Deleted.',
+                message: l10n.t('Deleted.'),
             });
         } catch (error) {
             const msg = error instanceof Error ? error.message : String(error);
@@ -263,7 +268,7 @@ export class FileManagerPanel {
                 success: false,
                 message: msg,
             });
-            vscode.window.showErrorMessage(`Failed to delete: ${msg}`);
+            vscode.window.showErrorMessage(l10n.t('Failed to delete: {0}', msg));
         }
     }
 
@@ -278,7 +283,9 @@ export class FileManagerPanel {
                 });
                 child.on('error', reject);
                 child.on('close', (code) =>
-                    code === 0 ? resolve() : reject(new Error(`start exited with code ${code}`))
+                    code === 0
+                        ? resolve()
+                        : reject(new Error(l10n.t('start exited with code {0}', code ?? -1)))
                 );
                 return;
             }
@@ -287,7 +294,9 @@ export class FileManagerPanel {
                 const child = spawn('open', [localFsPath]);
                 child.on('error', reject);
                 child.on('close', (code) =>
-                    code === 0 ? resolve() : reject(new Error(`open exited with code ${code}`))
+                    code === 0
+                        ? resolve()
+                        : reject(new Error(l10n.t('open exited with code {0}', code ?? -1)))
                 );
                 return;
             }
@@ -295,7 +304,9 @@ export class FileManagerPanel {
             const child = spawn('xdg-open', [localFsPath]);
             child.on('error', reject);
             child.on('close', (code) =>
-                code === 0 ? resolve() : reject(new Error(`xdg-open exited with code ${code}`))
+                code === 0
+                    ? resolve()
+                    : reject(new Error(l10n.t('xdg-open exited with code {0}', code ?? -1)))
             );
         });
     }
@@ -322,7 +333,7 @@ export class FileManagerPanel {
         html = html.replace(/{{scriptUri}}/g, scriptUri.toString());
         html = html.replace(/{{cspSource}}/g, this._panel.webview.cspSource);
         html = html.replace(/{{viewMode}}/g, 'panel');
-        html = html.replace(/{{initialState}}/g, JSON.stringify(initialState));
+        html = html.replace(/{{initialState}}/g, webviewInitialState(initialState));
 
         return html;
     }

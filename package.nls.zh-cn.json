@@ -1,0 +1,12 @@
+{
+    "extension.displayName": "VS Code Scrcpy",
+    "extension.description": "使用 scrcpy 在 VS Code 中镜像 Android 设备屏幕",
+    "command.startMirror": "Scrcpy：开始屏幕镜像",
+    "command.stopMirror": "Scrcpy：停止屏幕镜像",
+    "command.openFileManager": "Scrcpy：打开文件管理器",
+    "command.openShellLogs": "Scrcpy：打开 ADB Shell 与日志",
+    "command.openLogcat": "Scrcpy：打开 Logcat",
+    "command.openMirrorInNewWindow": "Scrcpy：在新窗口中打开镜像",
+    "viewContainer.title": "VS_Scrcpy",
+    "view.name": "Android 屏幕镜像"
+}

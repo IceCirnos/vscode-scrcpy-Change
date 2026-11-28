@@ -6,3 +6,5 @@ export { useZoom } from './useZoom';
 export { useVirtualList } from './useVirtualList';
 export { useFitScale } from './useFitScale';
 export { useFrameFit } from './useFrameFit';
+export { useFilteredLogBuffer, matchesLogFilters, ALL_LOG_LEVELS } from './useFilteredLogBuffer';
+export type { LogcatFilterState } from './useFilteredLogBuffer';

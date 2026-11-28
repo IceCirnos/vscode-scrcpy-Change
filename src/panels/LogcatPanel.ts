@@ -1,5 +1,7 @@
 import * as vscode from 'vscode';
+import { l10n } from 'vscode';
 import * as fs from 'fs';
+import { webviewInitialState } from '../i18n';
 import { AdbLogcatService } from '../services/AdbLogcatService';
 import { DeviceManager } from '../services/DeviceManager';
 
@@ -29,7 +31,7 @@ export class LogcatPanel {
 
         const panel = vscode.window.createWebviewPanel(
             LogcatPanel.viewType,
-            'ADB Logcat',
+            l10n.t('ADB Logcat'),
             column || vscode.ViewColumn.One,
             {
                 enableScripts: true,
@@ -159,7 +161,7 @@ export class LogcatPanel {
         clear?: boolean
     ): Promise<void> {
         if (!this._currentDeviceId) {
-            this._postMessage({ type: 'logcat-error', error: 'No device selected' });
+            this._postMessage({ type: 'logcat-error', error: l10n.t('No device selected') });
             return;
         }
 
@@ -242,7 +244,7 @@ export class LogcatPanel {
         html = html.replace(/{{scriptUri}}/g, scriptUri.toString());
         html = html.replace(/{{cspSource}}/g, cspSource);
         html = html.replace(/{{viewMode}}/g, 'panel');
-        html = html.replace(/{{initialState}}/g, JSON.stringify(initialState));
+        html = html.replace(/{{initialState}}/g, webviewInitialState(initialState));
 
         return html;
     }

@@ -74,13 +74,33 @@ export function activate(context: vscode.ExtensionContext) {
         }
     );
 
+    const openMirrorInNewWindowCommand = vscode.commands.registerCommand(
+        'vscode-scrcpy.openMirrorInNewWindow',
+        async () => {
+            // Stopping the sidebar before creating the panel prevents two scrcpy
+            // clients from fighting over the same device.
+            const snapshot = ScrcpySidebarView.currentView?.detachSession();
+            const ScrcpyPanel = await loadScrcpyPanel();
+            await ScrcpyPanel.moveToNewWindow(
+                context,
+                snapshot ?? {
+                    deviceId: null,
+                    displayIds: [0],
+                    settings: {},
+                    wasStreaming: false,
+                }
+            );
+        }
+    );
+
     context.subscriptions.push(
         sidebarViewProvider,
         startCommand,
         stopCommand,
         openFileManagerCommand,
         openShellLogsCommand,
-        openLogcatCommand
+        openLogcatCommand,
+        openMirrorInNewWindowCommand
     );
 }
 

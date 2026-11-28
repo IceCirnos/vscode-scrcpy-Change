@@ -1,5 +1,6 @@
 import { memo, useMemo } from 'react';
 import type { LogcatEntry } from '../../types';
+import { getLocale, t } from '../../i18n';
 
 export interface HighlightMode {
     query: string;
@@ -14,6 +15,8 @@ interface EnhancedLogEntryRowProps {
      * component's memoisation. Hoist it into a `useMemo` in the parent.
      */
     highlight: HighlightMode;
+    /** Show the exact adb logcat line instead of the parsed/message-only view. */
+    showRaw?: boolean;
     isNew: boolean;
     isGroupEnd?: boolean;
     /** Ref callback used by the virtual list to measure this row. */
@@ -52,13 +55,14 @@ function highlightMessage(
 export const EnhancedLogEntryRow = memo(function EnhancedLogEntryRow({
     entry,
     highlight,
+    showRaw = false,
     isNew,
     isGroupEnd,
     rowRef,
 }: EnhancedLogEntryRowProps) {
     const formattedTime = useMemo(() => {
         const date = new Date(entry.timestamp);
-        const time = date.toLocaleTimeString('en-US', {
+        const time = date.toLocaleTimeString(getLocale() === 'zh-CN' ? 'zh-CN' : 'en-US', {
             hour12: false,
             hour: '2-digit',
             minute: '2-digit',
@@ -76,6 +80,17 @@ export const EnhancedLogEntryRow = memo(function EnhancedLogEntryRow({
             highlight.caseSensitive
         );
     }, [entry.message, highlight.query, highlight.useRegex, highlight.caseSensitive]);
+
+    const highlightedRaw = useMemo(
+        () =>
+            highlightMessage(
+                entry.raw,
+                highlight.query,
+                highlight.useRegex,
+                highlight.caseSensitive
+            ),
+        [entry.raw, highlight.query, highlight.useRegex, highlight.caseSensitive]
+    );
 
     // Build CSS classes for grouping
     const classNames = [
@@ -96,22 +111,31 @@ export const EnhancedLogEntryRow = memo(function EnhancedLogEntryRow({
             data-level={entry.level}
             data-group-id={entry.groupId}
         >
-            <div className="enhanced-log-level-icon">{entry.level}</div>
-
             <div className="enhanced-log-content">
-                {/* Only show meta on group start or non-grouped entries */}
-                {(!entry.groupId || entry.isGroupStart) && (
-                    <div className="enhanced-log-meta">
-                        <span className="enhanced-log-time">{formattedTime}</span>
-                        <span className="enhanced-log-tag">{entry.tag}</span>
-                        <span className="enhanced-log-pid">PID: {entry.pid}</span>
-                    </div>
-                )}
+                {showRaw ? (
+                    <div
+                        className="enhanced-log-raw-message"
+                        dangerouslySetInnerHTML={{ __html: highlightedRaw }}
+                    />
+                ) : (
+                    <>
+                        {/* Only show meta on group start or non-grouped entries */}
+                        {(!entry.groupId || entry.isGroupStart) && (
+                            <div className="enhanced-log-meta">
+                                <span className="enhanced-log-time">{formattedTime}</span>
+                                <span className="enhanced-log-tag">{entry.tag}</span>
+                                <span className="enhanced-log-pid">{t('PID: {0}', entry.pid)}</span>
+                            </div>
+                        )}
 
-                <div
-                    className={`enhanced-log-message ${entry.isStackTrace ? 'stack-trace-line' : ''}`}
-                    dangerouslySetInnerHTML={{ __html: highlightedMessage }}
-                />
+                        <div
+                            className={`enhanced-log-message ${
+                                entry.isStackTrace ? 'stack-trace-line' : ''
+                            }`}
+                            dangerouslySetInnerHTML={{ __html: highlightedMessage }}
+                        />
+                    </>
+                )}
             </div>
         </div>
     );

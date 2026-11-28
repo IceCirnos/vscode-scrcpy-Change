@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { AppProcess, LogcatEntry, LogcatLevel } from '../../types';
 import { useVirtualList } from '../../hooks';
+import { t } from '../../i18n';
 import { LogEntryRow } from './LogEntryRow';
 
 type LogFilters = {
@@ -22,12 +23,12 @@ type LogFilters = {
 };
 
 const LOG_LEVEL_INFO: Record<LogcatLevel, { label: string; color: string; priority: number }> = {
-    V: { label: 'Verbose', color: '#8b949e', priority: 0 },
-    D: { label: 'Debug', color: '#58a6ff', priority: 1 },
-    I: { label: 'Info', color: '#3fb950', priority: 2 },
-    W: { label: 'Warn', color: '#d29922', priority: 3 },
-    E: { label: 'Error', color: '#f85149', priority: 4 },
-    F: { label: 'Fatal', color: '#ff6b6b', priority: 5 },
+    V: { label: t('Verbose'), color: '#8b949e', priority: 0 },
+    D: { label: t('Debug'), color: '#58a6ff', priority: 1 },
+    I: { label: t('Info'), color: '#3fb950', priority: 2 },
+    W: { label: t('Warn'), color: '#d29922', priority: 3 },
+    E: { label: t('Error'), color: '#f85149', priority: 4 },
+    F: { label: t('Fatal'), color: '#ff6b6b', priority: 5 },
 };
 
 const ALL_LEVELS: LogcatLevel[] = ['V', 'D', 'I', 'W', 'E', 'F'];
@@ -276,7 +277,7 @@ export function LogsPanel({
                                 if (!showAppDropdown) onRefreshApps();
                             }}
                             type="button"
-                            title="Filter by app package"
+                            title={t('Filter by app package')}
                         >
                             <div
                                 style={{
@@ -288,7 +289,7 @@ export function LogsPanel({
                             >
                                 <Package size={14} />
                                 <span className="logs-app-selector-label">
-                                    {selectedApp || 'All Apps'}
+                                    {selectedApp || t('All Apps')}
                                 </span>
                             </div>
                             <ChevronDown size={14} />
@@ -299,7 +300,7 @@ export function LogsPanel({
                                 <div className="logs-app-selector-search">
                                     <input
                                         type="text"
-                                        placeholder="Search packages…"
+                                        placeholder={t('Search packages…')}
                                         value={appSearchQuery}
                                         onChange={(e) => setAppSearchQuery(e.target.value)}
                                         autoFocus
@@ -314,7 +315,7 @@ export function LogsPanel({
                                     type="button"
                                 >
                                     <Package size={14} />
-                                    <span>All Apps</span>
+                                    <span>{t('All Apps')}</span>
                                 </button>
 
                                 {filteredApps.map((pkg) => (
@@ -356,7 +357,11 @@ export function LogsPanel({
                                 }`}
                                 data-level={level}
                                 onClick={() => toggleLevel(level)}
-                                title={`${LOG_LEVEL_INFO[level].label} (${levelCounts[level]})`}
+                                title={t(
+                                    '{0} ({1})',
+                                    LOG_LEVEL_INFO[level].label,
+                                    levelCounts[level]
+                                )}
                                 type="button"
                             >
                                 {level}
@@ -371,7 +376,7 @@ export function LogsPanel({
                         <input
                             type="text"
                             className="logs-search-input"
-                            placeholder="Filter logs…"
+                            placeholder={t('Filter logs…')}
                             value={searchInput}
                             onChange={(e) => setSearchInput(e.target.value)}
                         />
@@ -380,7 +385,7 @@ export function LogsPanel({
                                 className="logs-search-option"
                                 onClick={() => setSearchInput('')}
                                 type="button"
-                                title="Clear search"
+                                title={t('Clear search')}
                             >
                                 <X size={12} />
                             </button>
@@ -392,7 +397,7 @@ export function LogsPanel({
                                     setFilters((prev) => ({ ...prev, useRegex: !prev.useRegex }))
                                 }
                                 type="button"
-                                title="Use regular expression"
+                                title={t('Use regular expression')}
                             >
                                 .*
                             </button>
@@ -407,7 +412,7 @@ export function LogsPanel({
                                     }))
                                 }
                                 type="button"
-                                title="Case sensitive"
+                                title={t('Case sensitive')}
                             >
                                 Aa
                             </button>
@@ -422,7 +427,7 @@ export function LogsPanel({
                             onClick={setErrorsOnly}
                             type="button"
                         >
-                            Errors Only
+                            {t('Errors Only')}
                         </button>
                         <button
                             className={`logs-quick-filter-btn ${
@@ -431,14 +436,14 @@ export function LogsPanel({
                             onClick={setWarningsAndAbove}
                             type="button"
                         >
-                            Warnings+
+                            {t('Warnings+')}
                         </button>
                         <button
                             className="logs-quick-filter-btn"
                             onClick={clearFilters}
                             type="button"
                         >
-                            Clear Filters
+                            {t('Clear Filters')}
                         </button>
                     </div>
                 </div>
@@ -448,18 +453,18 @@ export function LogsPanel({
                 {logs.length === 0 ? (
                     <div className="logs-empty">
                         <FileText size={56} />
-                        <div className="logs-empty-title">No logs yet</div>
+                        <div className="logs-empty-title">{t('No logs yet')}</div>
                         <div className="logs-empty-subtitle">
                             {isStreaming
-                                ? 'Waiting for log entries…'
-                                : 'Click Start to stream logcat'}
+                                ? t('Waiting for log entries…')
+                                : t('Click Start to stream logcat')}
                         </div>
                     </div>
                 ) : filteredLogs.length === 0 ? (
                     <div className="logs-empty">
                         <Search size={56} />
-                        <div className="logs-empty-title">No matching logs</div>
-                        <div className="logs-empty-subtitle">Try adjusting your filters</div>
+                        <div className="logs-empty-title">{t('No matching logs')}</div>
+                        <div className="logs-empty-subtitle">{t('Try adjusting your filters')}</div>
                     </div>
                 ) : (
                     <div className="logs-stream" ref={scrollRef} onScroll={handleScroll}>
@@ -479,14 +484,14 @@ export function LogsPanel({
                 <div className="logs-status-left">
                     <div className="logs-status-item">
                         <span>
-                            Showing {filteredLogs.length} of {logs.length} entries
+                            {t('Showing {0} of {1} entries', filteredLogs.length, logs.length)}
                         </span>
                     </div>
                     <div className="logs-status-item errors">
-                        <span>{levelCounts.E + levelCounts.F} errors</span>
+                        <span>{t('{0} errors', levelCounts.E + levelCounts.F)}</span>
                     </div>
                     <div className="logs-status-item warnings">
-                        <span>{levelCounts.W} warnings</span>
+                        <span>{t('{0} warnings', levelCounts.W)}</span>
                     </div>
                 </div>
 
@@ -494,38 +499,38 @@ export function LogsPanel({
                     <button
                         className={`logs-status-btn ${autoScroll ? 'active' : ''}`}
                         onClick={() => setAutoScroll((v) => !v)}
-                        title="Auto-scroll to new logs"
+                        title={t('Auto-scroll to new logs')}
                         type="button"
                     >
                         <ArrowDown size={12} />
-                        <span>Auto-scroll</span>
+                        <span>{t('Auto-scroll')}</span>
                     </button>
 
                     <button
                         className="logs-status-btn"
                         onClick={onClearLogs}
-                        title="Clear logs (UI + device buffer)"
+                        title={t('Clear logs (UI + device buffer)')}
                         type="button"
                     >
                         <Trash2 size={12} />
-                        <span>Clear</span>
+                        <span>{t('Clear')}</span>
                     </button>
 
                     <button
                         className={`logs-status-btn ${isStreaming ? 'streaming' : ''}`}
                         onClick={handleToggleStreaming}
                         type="button"
-                        title={isStreaming ? 'Pause logcat' : 'Start logcat'}
+                        title={isStreaming ? t('Pause logcat') : t('Start logcat')}
                     >
                         {isStreaming ? (
                             <>
                                 <Pause size={12} />
-                                <span>Pause</span>
+                                <span>{t('Pause')}</span>
                             </>
                         ) : (
                             <>
                                 <Play size={12} />
-                                <span>Start</span>
+                                <span>{t('Start')}</span>
                             </>
                         )}
                     </button>

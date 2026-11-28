@@ -1,5 +1,6 @@
 import { spawn, exec } from 'child_process';
 import * as vscode from 'vscode';
+import { l10n } from 'vscode';
 import { AdbPathResolver } from './AdbPathResolver';
 import { AdbCommandRunner } from './AdbCommandRunner';
 
@@ -268,7 +269,7 @@ export class DeviceManager {
 
                 if (code !== 0) {
                     resolved = true;
-                    reject(new Error('Failed to enumerate devices'));
+                    reject(new Error(l10n.t('Failed to enumerate devices')));
                     return;
                 }
 
@@ -350,7 +351,7 @@ export class DeviceManager {
                 if (resolved) return;
                 resolved = true;
                 clearTimeout(timeoutId);
-                reject(new Error(`ADB error: ${err.message}`));
+                reject(new Error(l10n.t('ADB error: {0}', err.message)));
             });
         });
     }
@@ -362,7 +363,7 @@ export class DeviceManager {
             this.events.onDeviceList(devices);
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : String(error);
-            this.events.onError(`Failed to refresh device list: ${errorMessage}`);
+            this.events.onError(l10n.t('Failed to refresh device list: {0}', errorMessage));
         }
     }
 

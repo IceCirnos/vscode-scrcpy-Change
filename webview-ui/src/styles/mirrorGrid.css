@@ -1,0 +1,123 @@
+/* ===== MULTI-DISPLAY MIRROR GRID ===== */
+.mirror-zoom-content {
+    width: 100%;
+    height: 100%;
+}
+
+.mirror-grid {
+    display: grid;
+    grid-template-columns: repeat(
+        var(--grid-columns, 2),
+        calc(var(--phone-height, 630px) * var(--frame-ratio, 0.4555))
+    );
+    grid-template-rows: repeat(var(--grid-rows, 1), var(--phone-height, 630px));
+    gap: 8px;
+    align-content: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+}
+
+.mirror-tile {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+}
+
+.mirror-tile.grid-tile {
+    width: calc(var(--phone-height, 630px) * var(--frame-ratio, 0.4555));
+    height: var(--phone-height, 630px);
+    border-radius: 8px;
+    border: 1px solid transparent;
+    box-sizing: border-box;
+    transition:
+        border-color 0.12s ease,
+        box-shadow 0.12s ease;
+}
+
+.video-container.no-device-skin .mirror-tile.single-tile {
+    width: 100%;
+    height: 100%;
+}
+
+.mirror-tile.active {
+    border-color: var(--vsc-blue, #007acc);
+    box-shadow: 0 0 0 1px var(--vsc-blue, #007acc);
+}
+
+.mirror-tile.grid-tile .samsung-s20-frame {
+    width: 100%;
+    height: 100%;
+    flex: 0 0 auto;
+}
+
+/* Manual split modes fill the cell instead of keeping the phone body ratio. */
+.mirror-grid.layout-horizontal,
+.mirror-grid.layout-vertical {
+    align-content: stretch;
+    justify-content: stretch;
+}
+
+.mirror-grid.layout-horizontal {
+    grid-template-columns: repeat(var(--grid-columns, 2), minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr);
+}
+
+.mirror-grid.layout-vertical {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(var(--grid-rows, 2), minmax(0, 1fr));
+}
+
+.mirror-grid.layout-horizontal .mirror-tile.grid-tile,
+.mirror-grid.layout-vertical .mirror-tile.grid-tile {
+    width: 100%;
+    height: 100%;
+}
+
+.mirror-grid.layout-horizontal .mirror-tile.grid-tile .samsung-s20-frame,
+.mirror-grid.layout-vertical .mirror-tile.grid-tile .samsung-s20-frame {
+    aspect-ratio: auto;
+    width: 100%;
+    height: 100%;
+}
+
+.mirror-grid.layout-horizontal .mirror-tile.grid-tile .samsung-s20-screen,
+.mirror-grid.layout-vertical .mirror-tile.grid-tile .samsung-s20-screen {
+    height: 100%;
+    border-radius: 8px;
+}
+
+.mirror-grid.layout-horizontal .mirror-tile.grid-tile .samsung-s20-active-screen,
+.mirror-grid.layout-vertical .mirror-tile.grid-tile .samsung-s20-active-screen {
+    border-radius: 6px;
+}
+
+.mirror-tile-label {
+    position: absolute;
+    top: 6px;
+    left: 8px;
+    z-index: 20;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: rgba(0, 0, 0, 0.65);
+    color: #fff;
+    font-size: 10px;
+    line-height: 1.4;
+    pointer-events: none;
+    user-select: none;
+}
+
+.video-container.no-device-skin .mirror-grid {
+    gap: 2px;
+}
+
+.video-container.no-device-skin .mirror-tile.grid-tile {
+    border-radius: 0;
+}
+
+.video-container.no-device-skin .mirror-grid .mirror-stage {
+    width: 100%;
+    height: 100%;
+}

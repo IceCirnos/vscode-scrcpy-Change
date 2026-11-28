@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import type { DeviceInfo } from '../types';
+import { t } from '../i18n';
 
 interface DeviceStatusProps {
     deviceInfo: DeviceInfo | null;
@@ -14,7 +15,7 @@ export const DeviceStatus = memo(function DeviceStatus({
         return (
             <div className="device-status">
                 <div className="status-item">
-                    <span className="status-text">Not connected</span>
+                    <span className="status-text">{t('Not connected')}</span>
                 </div>
             </div>
         );

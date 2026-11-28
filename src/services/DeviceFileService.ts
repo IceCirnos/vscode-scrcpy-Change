@@ -1,5 +1,6 @@
 import * as crypto from 'crypto';
 import * as path from 'path';
+import { l10n } from 'vscode';
 import { AdbCommandRunner } from './AdbCommandRunner';
 
 export interface DeviceFsEntry {
@@ -65,13 +66,15 @@ export class DeviceFileService {
     async pullFile(deviceId: string, remotePath: string, localPath: string): Promise<void> {
         const rp = (remotePath || '').trim();
         if (!rp) {
-            throw new Error('Missing remote path');
+            throw new Error(l10n.t('Missing remote path'));
         }
         // `pull` speaks the sync protocol rather than opening a shell, so it stays
         // on the spawn path even while a mirror socket is live.
         const result = await AdbCommandRunner.adb(deviceId, ['pull', rp, localPath]);
         if (result.exitCode !== 0) {
-            throw new Error((result.stderr || result.stdout || 'ADB command failed').trim());
+            throw new Error(
+                (result.stderr || result.stdout || l10n.t('ADB command failed')).trim()
+            );
         }
     }
 
@@ -81,10 +84,10 @@ export class DeviceFileService {
     async deletePath(deviceId: string, remotePath: string, isDir: boolean): Promise<void> {
         const rp = (remotePath || '').trim();
         if (!rp) {
-            throw new Error('Missing remote path');
+            throw new Error(l10n.t('Missing remote path'));
         }
         if (rp === '/' || rp === '/sdcard') {
-            throw new Error('Refusing to delete protected path');
+            throw new Error(l10n.t('Refusing to delete protected path'));
         }
 
         if (isDir) {

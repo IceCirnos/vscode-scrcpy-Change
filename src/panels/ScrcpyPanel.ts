@@ -1,6 +1,8 @@
 import * as vscode from 'vscode';
+import { l10n } from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
+import { webviewInitialState } from '../i18n';
 // Type-only: ScrcpyService drags in the @yume-chan protocol stack, ~63% of the
 // bundle, and is loaded on demand in _startStreaming() instead of at require() time.
 import type { ScrcpyService } from '../services/ScrcpyService';
@@ -9,6 +11,10 @@ import { DeviceInfoService } from '../services/DeviceInfoService';
 import { DeviceManager } from '../services/DeviceManager';
 import { AdbShellService } from '../services/AdbShellService';
 import { installApks } from '../services/ApkInstaller';
+import {
+    normalizeMirrorSessionSnapshot,
+    type MirrorSessionSnapshot,
+} from '../services/MirrorSession';
 
 export class ScrcpyPanel {
     public static currentPanel: ScrcpyPanel | undefined;
@@ -19,11 +25,15 @@ export class ScrcpyPanel {
     private readonly _context: vscode.ExtensionContext;
     private _disposables: vscode.Disposable[] = [];
     private _scrcpyService: ScrcpyService | null = null;
-    private readonly _videoForwarder: VideoFrameForwarder;
+    /** One forwarder per mirrored display, so gap/keyframe state never crosses streams. */
+    private readonly _videoForwarders = new Map<number, VideoFrameForwarder>();
     private _deviceInfoService: DeviceInfoService | null = null;
     private _deviceManager: DeviceManager | null = null;
     private _adbShellService: AdbShellService;
     private _isPanelVisible: boolean = true;
+    /** Kept until the webview has survived the move, so a reload can reapply it. */
+    private _restoreSnapshot: MirrorSessionSnapshot | null;
+    private _moveCompleted = false;
 
     public static createOrShow(context: vscode.ExtensionContext) {
         const column = vscode.window.activeTextEditor
@@ -37,7 +47,7 @@ export class ScrcpyPanel {
 
         const panel = vscode.window.createWebviewPanel(
             ScrcpyPanel.viewType,
-            'Android Screen Mirror',
+            l10n.t('Android Screen Mirror'),
             column || vscode.ViewColumn.One,
             {
                 enableScripts: true,
@@ -56,20 +66,65 @@ export class ScrcpyPanel {
         }
     }
 
-    private constructor(panel: vscode.WebviewPanel, context: vscode.ExtensionContext) {
+    /**
+     * Open a fresh mirror editor and hand it the current selection, then let VS Code
+     * move that editor into its own window. A new webview is used instead of moving
+     * the live one because VS Code may reload webview content during the move.
+     */
+    public static async moveToNewWindow(
+        context: vscode.ExtensionContext,
+        snapshot: MirrorSessionSnapshot
+    ): Promise<void> {
+        const normalized = normalizeMirrorSessionSnapshot(snapshot);
+
+        // Only one scrcpy client may own the device. Disposing here also clears the
+        // source panel's forwarders and decoder state before the new one starts.
+        if (ScrcpyPanel.currentPanel) {
+            ScrcpyPanel.currentPanel._panel.dispose();
+        }
+
+        if (normalized.deviceId) {
+            await context.globalState.update('scrcpy.lastDeviceId', normalized.deviceId);
+        }
+
+        const panel = vscode.window.createWebviewPanel(
+            ScrcpyPanel.viewType,
+            l10n.t('Android Screen Mirror'),
+            vscode.ViewColumn.One,
+            {
+                enableScripts: true,
+                retainContextWhenHidden: true,
+                localResourceRoots: [context.extensionUri],
+            }
+        );
+
+        const instance = new ScrcpyPanel(panel, context, normalized);
+        ScrcpyPanel.currentPanel = instance;
+        panel.reveal(vscode.ViewColumn.One, true);
+
+        try {
+            await vscode.commands.executeCommand('workbench.action.moveEditorToNewWindow');
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            vscode.window.showErrorMessage(
+                l10n.t('Failed to move mirror to a new window: {0}', message)
+            );
+        } finally {
+            instance.markMoveCompleted();
+        }
+    }
+
+    private constructor(
+        panel: vscode.WebviewPanel,
+        context: vscode.ExtensionContext,
+        restore?: MirrorSessionSnapshot
+    ) {
         this._panel = panel;
         this._extensionUri = context.extensionUri;
         this._context = context;
+        this._restoreSnapshot = restore ? normalizeMirrorSessionSnapshot(restore) : null;
 
         this._adbShellService = new AdbShellService(context);
-
-        this._videoForwarder = new VideoFrameForwarder({
-            postMessage: (message) => this._panel.webview.postMessage(message),
-            // Nothing can be rendered while the tab is in the background, so the packet
-            // is dropped before it is posted.
-            isDeliverable: () => this._isPanelVisible,
-            requestKeyFrame: () => this._scrcpyService?.requestKeyFrame(),
-        });
 
         // Initialize DeviceManager
         this._deviceManager = new DeviceManager(context, {
@@ -150,14 +205,46 @@ export class ScrcpyPanel {
                         this._stopStreaming();
                         break;
                     case 'video-request-keyframe':
-                        this._scrcpyService?.requestKeyFrame();
+                        this._scrcpyService?.requestKeyFrame(message.displayId);
                         break;
                     case 'video-backpressure':
-                        this._videoForwarder.setSaturated(message.saturated === true);
+                        this._getVideoForwarder(message.displayId ?? 0).setSaturated(
+                            message.saturated === true
+                        );
+                        break;
+                    case 'get-displays':
+                        await this._handleGetDisplays(message.deviceId);
+                        break;
+                    case 'set-displays':
+                        await this._scrcpyService?.updateDisplays(message.displayIds);
+                        break;
+                    case 'open-in-new-window':
+                        await ScrcpyPanel.moveToNewWindow(
+                            this._context,
+                            normalizeMirrorSessionSnapshot(message.snapshot)
+                        );
                         break;
                     case 'ready':
-                        // Send initial device list
+                        // Send initial device list before restoring a transferred
+                        // session, so the device selector has something to show.
                         await this._deviceManager?.refreshDeviceList();
+                        if (this._restoreSnapshot) {
+                            this._panel.webview.postMessage({
+                                type: 'restore-state',
+                                snapshot: this._restoreSnapshot,
+                            });
+                            // The first `ready` can arrive before the editor is moved.
+                            // Keep the snapshot until a `ready` after the move so a
+                            // reloaded webview also recovers the session.
+                            if (this._moveCompleted) {
+                                this._restoreSnapshot = null;
+                            }
+                        }
+                        // A webview that reloaded after the editor moved needs a new
+                        // IDR before its fresh decoder can draw the live stream.
+                        if (this._scrcpyService?.isActive()) {
+                            this._resyncVideoStream();
+                        }
                         break;
                     case 'touch':
                         this._handleTouchEvent(message);
@@ -166,13 +253,13 @@ export class ScrcpyPanel {
                         this._handleKeyEvent(message);
                         break;
                     case 'home':
-                        this._handleHome();
+                        this._handleHome(message.displayId);
                         break;
                     case 'back':
-                        this._handleBack();
+                        this._handleBack(message.displayId);
                         break;
                     case 'app-switch':
-                        this._handleAppSwitch();
+                        this._handleAppSwitch(message.displayId);
                         break;
                     case 'screenshot':
                         this._handleScreenshot();
@@ -196,7 +283,7 @@ export class ScrcpyPanel {
                         await this._handlePickApkFiles();
                         break;
                     case 'install-apk':
-                        await this._handleInstallApk(message.files);
+                        await this._handleInstallApk(message.files, message.flags);
                         break;
                     // Panels are required lazily so opening the mirror does not also
                     // parse and evaluate three panels the user may never open.
@@ -228,7 +315,7 @@ export class ScrcpyPanel {
                         await this._handleOpenCamera();
                         break;
                     case 'screen-power-toggle':
-                        this._handleScreenPowerToggle(message.screenOff);
+                        this._handleScreenPowerToggle(message.screenOff, message.displayId);
                         break;
                     case 'show-touches':
                         await this._handleShowTouches(message.enabled);
@@ -246,11 +333,65 @@ export class ScrcpyPanel {
         );
     }
 
+    private _getVideoForwarder(displayId: number): VideoFrameForwarder {
+        let forwarder = this._videoForwarders.get(displayId);
+        if (!forwarder) {
+            forwarder = new VideoFrameForwarder({
+                displayId,
+                postMessage: (message) => this._panel.webview.postMessage(message),
+                // Nothing can be rendered while the tab is in the background, so the
+                // packet is dropped before it is posted.
+                isDeliverable: () => this._isPanelVisible,
+                requestKeyFrame: () => this._scrcpyService?.requestKeyFrame(displayId),
+            });
+            this._videoForwarders.set(displayId, forwarder);
+        }
+        return forwarder;
+    }
+
+    private _clearVideoForwarders(): void {
+        for (const forwarder of this._videoForwarders.values()) {
+            forwarder.reset();
+        }
+        this._videoForwarders.clear();
+    }
+
+    private async _handleGetDisplays(deviceId?: string | null): Promise<void> {
+        try {
+            const { ScrcpyService } = await import('../services/ScrcpyService');
+            const probe = new ScrcpyService(
+                {
+                    onVideoPacket: () => {
+                        // Listing displays never produces video.
+                    },
+                    onError: () => {
+                        // Errors are reported to the caller below.
+                    },
+                    onConnected: () => {
+                        // Listing displays never opens a mirror session.
+                    },
+                    onDisconnected: () => {
+                        // Listing displays never opens a mirror session.
+                    },
+                },
+                this._extensionUri.fsPath
+            );
+            const displays = await probe.listDisplays(deviceId);
+            this._panel.webview.postMessage({ type: 'display-list', displays });
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            this._panel.webview.postMessage({
+                type: 'error',
+                message: l10n.t('Failed to get displays: {0}', message),
+            });
+        }
+    }
+
     private async _handlePickApkFiles(): Promise<void> {
         const picked = await vscode.window.showOpenDialog({
             canSelectMany: true,
-            openLabel: 'Select APK(s)',
-            filters: { 'Android Package': ['apk'] },
+            openLabel: l10n.t('Select APK(s)'),
+            filters: { [l10n.t('Android Package')]: ['apk'] },
         });
 
         if (!picked || picked.length === 0) {
@@ -261,15 +402,16 @@ export class ScrcpyPanel {
         this._panel.webview.postMessage({ type: 'apk-files-selected', paths });
     }
 
-    private async _handleInstallApk(requestedPaths?: string[]): Promise<void> {
+    private async _handleInstallApk(requestedPaths?: string[], flags?: string[]): Promise<void> {
         const deviceId =
             this._scrcpyService?.getCurrentDeviceId() ||
             (await this._deviceManager?.getPreferredDevice()) ||
             null;
 
         if (!deviceId) {
-            const msg =
-                'No Android device connected. Connect a device (adb devices) and try again.';
+            const msg = l10n.t(
+                'No Android device connected. Connect a device (adb devices) and try again.'
+            );
             vscode.window.showErrorMessage(msg);
             this._panel.webview.postMessage({
                 type: 'apk-install-result',
@@ -292,8 +434,8 @@ export class ScrcpyPanel {
         if (apkPaths.length === 0) {
             const picked = await vscode.window.showOpenDialog({
                 canSelectMany: true,
-                openLabel: 'Install APK(s)',
-                filters: { 'Android Package': ['apk'] },
+                openLabel: l10n.t('Install APK(s)'),
+                filters: { [l10n.t('Android Package')]: ['apk'] },
             });
 
             if (!picked || picked.length === 0) {
@@ -305,8 +447,9 @@ export class ScrcpyPanel {
         }
 
         if (apkPaths.length === 0) {
-            const msg =
-                'No valid APK paths were provided. Please pick APK files from the VS Code dialog.';
+            const msg = l10n.t(
+                'No valid APK paths were provided. Please pick APK files from the VS Code dialog.'
+            );
             vscode.window.showErrorMessage(msg);
             this._panel.webview.postMessage({
                 type: 'apk-install-result',
@@ -319,13 +462,13 @@ export class ScrcpyPanel {
         this._panel.webview.postMessage({
             type: 'apk-install-status',
             level: 'info',
-            message: `Installing ${apkPaths.length} APK(s) on ${deviceId}...`,
+            message: l10n.t('Installing {0} APK(s) on {1}...', apkPaths.length, deviceId),
         });
 
         try {
-            await installApks(deviceId, apkPaths);
+            await installApks(deviceId, apkPaths, flags);
 
-            const ok = `Installed ${apkPaths.length} APK(s) on ${deviceId}.`;
+            const ok = l10n.t('Installed {0} APK(s) on {1}.', apkPaths.length, deviceId);
             vscode.window.showInformationMessage(ok);
             this._panel.webview.postMessage({
                 type: 'apk-install-result',
@@ -334,7 +477,7 @@ export class ScrcpyPanel {
             });
         } catch (error) {
             const msg = error instanceof Error ? error.message : String(error);
-            vscode.window.showErrorMessage(`APK install failed: ${msg}`);
+            vscode.window.showErrorMessage(l10n.t('APK install failed: {0}', msg));
             this._panel.webview.postMessage({
                 type: 'apk-install-result',
                 success: false,
@@ -347,6 +490,7 @@ export class ScrcpyPanel {
         maxSize?: number;
         maxFps?: number;
         videoBitRate?: number;
+        displayIds?: number[];
     }) {
         if (this._scrcpyService?.isActive()) {
             return;
@@ -361,9 +505,10 @@ export class ScrcpyPanel {
 
         this._scrcpyService = new ScrcpyService(
             {
-                onVideoPacket: this._videoForwarder.handlePacket,
+                onVideoPacket: (packet) =>
+                    this._getVideoForwarder(packet.displayId).handlePacket(packet),
                 onError: (error) => {
-                    vscode.window.showErrorMessage(`Scrcpy Error: ${error}`);
+                    vscode.window.showErrorMessage(l10n.t('Scrcpy Error: {0}', error));
                     this._panel.webview.postMessage({
                         type: 'error',
                         message: error,
@@ -383,8 +528,24 @@ export class ScrcpyPanel {
                         type: 'connected',
                     });
                 },
+                onDisplayConnected: (displayId) => {
+                    this._panel.webview.postMessage({
+                        type: 'display-connected',
+                        displayId,
+                    });
+                },
+                onDisplayDisconnected: (displayId) => {
+                    const forwarder = this._videoForwarders.get(displayId);
+                    forwarder?.reset();
+                    this._videoForwarders.delete(displayId);
+                    this._panel.webview.postMessage({
+                        type: 'display-disconnected',
+                        displayId,
+                    });
+                },
                 onDisconnected: () => {
                     this._deviceInfoService?.setDevice(null);
+                    this._clearVideoForwarders();
                     this._panel.webview.postMessage({
                         type: 'disconnected',
                     });
@@ -394,21 +555,31 @@ export class ScrcpyPanel {
         );
 
         this._panel.webview.postMessage({ type: 'connecting' });
+        // A restored session knows which displays to mirror, so seed the picker
+        // before the first frame arrives instead of waiting for a manual rescan.
+        if (settings?.displayIds?.length) {
+            this._panel.webview.postMessage({
+                type: 'display-list',
+                displays: settings.displayIds.map((id) => ({ id })),
+            });
+        }
         await this._scrcpyService.start(deviceId, settings);
     }
 
     private _stopStreaming() {
-        this._videoForwarder.reset();
+        this._clearVideoForwarders();
         this._scrcpyService?.stop();
         this._scrcpyService = null;
     }
 
     /**
-     * Recovers the webview decoder after a gap in the forwarded stream (e.g. the
+     * Recovers the webview decoders after a gap in the forwarded streams (e.g. the
      * panel was hidden). Anything still buffered belongs to the old GOP.
      */
     private _resyncVideoStream(): void {
-        this._videoForwarder.resync();
+        for (const forwarder of this._videoForwarders.values()) {
+            forwarder.resync();
+        }
     }
 
     private _handleTouchEvent(message: any) {
@@ -416,8 +587,8 @@ export class ScrcpyPanel {
             return;
         }
 
-        const { action, x, y, videoWidth, videoHeight } = message;
-        this._scrcpyService.sendTouchEvent(action, x, y, videoWidth, videoHeight);
+        const { displayId, action, x, y, videoWidth, videoHeight } = message;
+        this._scrcpyService.sendTouchEvent(displayId, action, x, y, videoWidth, videoHeight);
     }
 
     private _handleKeyEvent(message: any) {
@@ -425,35 +596,35 @@ export class ScrcpyPanel {
             return;
         }
 
-        const { action, keyCode, metaState } = message;
-        this._scrcpyService.sendKeyEvent(action, keyCode, metaState);
+        const { displayId, action, keyCode, metaState } = message;
+        this._scrcpyService.sendKeyEvent(displayId, action, keyCode, metaState);
     }
 
-    private _handleHome() {
+    private _handleHome(displayId?: number) {
         if (!this._scrcpyService) {
             return;
         }
         // Android HOME keycode = 3
-        this._scrcpyService.sendKeyEvent('down', 3, 0);
-        this._scrcpyService.sendKeyEvent('up', 3, 0);
+        this._scrcpyService.sendKeyEvent(displayId, 'down', 3, 0);
+        this._scrcpyService.sendKeyEvent(displayId, 'up', 3, 0);
     }
 
-    private _handleBack() {
+    private _handleBack(displayId?: number) {
         if (!this._scrcpyService) {
             return;
         }
         // Android BACK keycode = 4
-        this._scrcpyService.sendKeyEvent('down', 4, 0);
-        this._scrcpyService.sendKeyEvent('up', 4, 0);
+        this._scrcpyService.sendKeyEvent(displayId, 'down', 4, 0);
+        this._scrcpyService.sendKeyEvent(displayId, 'up', 4, 0);
     }
 
-    private _handleAppSwitch() {
+    private _handleAppSwitch(displayId?: number) {
         if (!this._scrcpyService) {
             return;
         }
         // Android APP_SWITCH keycode = 187
-        this._scrcpyService.sendKeyEvent('down', 187, 0);
-        this._scrcpyService.sendKeyEvent('up', 187, 0);
+        this._scrcpyService.sendKeyEvent(displayId, 'down', 187, 0);
+        this._scrcpyService.sendKeyEvent(displayId, 'up', 187, 0);
     }
 
     private async _handleVolumeUp(): Promise<void> {
@@ -464,7 +635,7 @@ export class ScrcpyPanel {
 
         if (!deviceId) {
             vscode.window.showWarningMessage(
-                'No Android device connected. Connect a device (adb devices) and try again.'
+                l10n.t('No Android device connected. Connect a device (adb devices) and try again.')
             );
             return;
         }
@@ -476,11 +647,11 @@ export class ScrcpyPanel {
             );
             if (result.exitCode !== 0) {
                 const details = result.stderr || result.stdout || `exitCode=${result.exitCode}`;
-                vscode.window.showErrorMessage(`Failed to send Volume Up: ${details}`);
+                vscode.window.showErrorMessage(l10n.t('Failed to send Volume Up: {0}', details));
             }
         } catch (error) {
             const msg = error instanceof Error ? error.message : String(error);
-            vscode.window.showErrorMessage(`Failed to send Volume Up: ${msg}`);
+            vscode.window.showErrorMessage(l10n.t('Failed to send Volume Up: {0}', msg));
         }
     }
 
@@ -492,7 +663,7 @@ export class ScrcpyPanel {
 
         if (!deviceId) {
             vscode.window.showWarningMessage(
-                'No Android device connected. Connect a device (adb devices) and try again.'
+                l10n.t('No Android device connected. Connect a device (adb devices) and try again.')
             );
             return;
         }
@@ -504,11 +675,11 @@ export class ScrcpyPanel {
             );
             if (result.exitCode !== 0) {
                 const details = result.stderr || result.stdout || `exitCode=${result.exitCode}`;
-                vscode.window.showErrorMessage(`Failed to send Volume Down: ${details}`);
+                vscode.window.showErrorMessage(l10n.t('Failed to send Volume Down: {0}', details));
             }
         } catch (error) {
             const msg = error instanceof Error ? error.message : String(error);
-            vscode.window.showErrorMessage(`Failed to send Volume Down: ${msg}`);
+            vscode.window.showErrorMessage(l10n.t('Failed to send Volume Down: {0}', msg));
         }
     }
 
@@ -520,7 +691,7 @@ export class ScrcpyPanel {
 
         if (!deviceId) {
             vscode.window.showWarningMessage(
-                'No Android device connected. Connect a device (adb devices) and try again.'
+                l10n.t('No Android device connected. Connect a device (adb devices) and try again.')
             );
             return;
         }
@@ -532,11 +703,11 @@ export class ScrcpyPanel {
             );
             if (result.exitCode !== 0) {
                 const details = result.stderr || result.stdout || `exitCode=${result.exitCode}`;
-                vscode.window.showErrorMessage(`Failed to lock screen: ${details}`);
+                vscode.window.showErrorMessage(l10n.t('Failed to lock screen: {0}', details));
             }
         } catch (error) {
             const msg = error instanceof Error ? error.message : String(error);
-            vscode.window.showErrorMessage(`Failed to lock screen: ${msg}`);
+            vscode.window.showErrorMessage(l10n.t('Failed to lock screen: {0}', msg));
         }
     }
 
@@ -548,7 +719,7 @@ export class ScrcpyPanel {
 
         if (!deviceId) {
             vscode.window.showWarningMessage(
-                'No Android device connected. Connect a device (adb devices) and try again.'
+                l10n.t('No Android device connected. Connect a device (adb devices) and try again.')
             );
             return;
         }
@@ -560,22 +731,24 @@ export class ScrcpyPanel {
             );
             if (result.exitCode !== 0) {
                 const details = result.stderr || result.stdout || `exitCode=${result.exitCode}`;
-                vscode.window.showErrorMessage(`Failed to open camera: ${details}`);
+                vscode.window.showErrorMessage(l10n.t('Failed to open camera: {0}', details));
             }
         } catch (error) {
             const msg = error instanceof Error ? error.message : String(error);
-            vscode.window.showErrorMessage(`Failed to open camera: ${msg}`);
+            vscode.window.showErrorMessage(l10n.t('Failed to open camera: {0}', msg));
         }
     }
 
-    private _handleScreenPowerToggle(screenOff: boolean): void {
+    private _handleScreenPowerToggle(screenOff: boolean, displayId?: number): void {
         if (!this._scrcpyService || !this._scrcpyService.isActive()) {
-            vscode.window.showWarningMessage('Connect to a device before toggling screen power.');
+            vscode.window.showWarningMessage(
+                l10n.t('Connect to a device before toggling screen power.')
+            );
             return;
         }
 
         // Toggle device screen: 0 = off, 2 = normal
-        this._scrcpyService.setScreenPowerMode(screenOff ? 0 : 2);
+        this._scrcpyService.setScreenPowerMode(displayId, screenOff ? 0 : 2);
     }
 
     private async _handleShowTouches(enabled: boolean): Promise<void> {
@@ -586,7 +759,7 @@ export class ScrcpyPanel {
 
         if (!deviceId) {
             vscode.window.showWarningMessage(
-                'No Android device connected. Connect a device (adb devices) and try again.'
+                l10n.t('No Android device connected. Connect a device (adb devices) and try again.')
             );
             return;
         }
@@ -599,11 +772,13 @@ export class ScrcpyPanel {
             );
             if (result.exitCode !== 0) {
                 const details = result.stderr || result.stdout || `exitCode=${result.exitCode}`;
-                vscode.window.showErrorMessage(`Failed to toggle show touches: ${details}`);
+                vscode.window.showErrorMessage(
+                    l10n.t('Failed to toggle show touches: {0}', details)
+                );
             }
         } catch (error) {
             const msg = error instanceof Error ? error.message : String(error);
-            vscode.window.showErrorMessage(`Failed to toggle show touches: ${msg}`);
+            vscode.window.showErrorMessage(l10n.t('Failed to toggle show touches: {0}', msg));
         }
     }
 
@@ -615,7 +790,7 @@ export class ScrcpyPanel {
 
         if (!deviceId) {
             vscode.window.showWarningMessage(
-                'No Android device connected. Connect a device (adb devices) and try again.'
+                l10n.t('No Android device connected. Connect a device (adb devices) and try again.')
             );
             return;
         }
@@ -630,11 +805,11 @@ export class ScrcpyPanel {
             );
             if (result.exitCode !== 0) {
                 const details = result.stderr || result.stdout || `exitCode=${result.exitCode}`;
-                vscode.window.showErrorMessage(`Failed to toggle stay awake: ${details}`);
+                vscode.window.showErrorMessage(l10n.t('Failed to toggle stay awake: {0}', details));
             }
         } catch (error) {
             const msg = error instanceof Error ? error.message : String(error);
-            vscode.window.showErrorMessage(`Failed to toggle stay awake: ${msg}`);
+            vscode.window.showErrorMessage(l10n.t('Failed to toggle stay awake: {0}', msg));
         }
     }
 
@@ -646,7 +821,7 @@ export class ScrcpyPanel {
 
         if (!deviceId) {
             vscode.window.showWarningMessage(
-                'No Android device connected. Connect a device (adb devices) and try again.'
+                l10n.t('No Android device connected. Connect a device (adb devices) and try again.')
             );
             return;
         }
@@ -659,17 +834,19 @@ export class ScrcpyPanel {
             );
             if (result.exitCode !== 0) {
                 const details = result.stderr || result.stdout || `exitCode=${result.exitCode}`;
-                vscode.window.showErrorMessage(`Failed to toggle dark mode: ${details}`);
+                vscode.window.showErrorMessage(l10n.t('Failed to toggle dark mode: {0}', details));
             }
         } catch (error) {
             const msg = error instanceof Error ? error.message : String(error);
-            vscode.window.showErrorMessage(`Failed to toggle dark mode: ${msg}`);
+            vscode.window.showErrorMessage(l10n.t('Failed to toggle dark mode: {0}', msg));
         }
     }
 
     private async _handleScreenshot() {
         if (!this._scrcpyService || !this._scrcpyService.isActive()) {
-            vscode.window.showWarningMessage('Connect to a device before taking a screenshot.');
+            vscode.window.showWarningMessage(
+                l10n.t('Connect to a device before taking a screenshot.')
+            );
             this._panel.webview.postMessage({ type: 'screenshot-failed' });
             return;
         }
@@ -688,18 +865,21 @@ export class ScrcpyPanel {
             });
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
-            vscode.window.showErrorMessage(`Failed to take screenshot: ${message}`);
+            vscode.window.showErrorMessage(l10n.t('Failed to take screenshot: {0}', message));
             this._panel.webview.postMessage({ type: 'screenshot-failed' });
         }
     }
 
     private _handleScreenshotCopied(message: { success?: boolean; error?: string }) {
         if (message.success) {
-            vscode.window.showInformationMessage('Screenshot copied to clipboard');
+            vscode.window.showInformationMessage(l10n.t('Screenshot copied to clipboard'));
             return;
         }
         vscode.window.showErrorMessage(
-            `Failed to copy screenshot: ${message.error || 'clipboard unavailable'}`
+            l10n.t(
+                'Failed to copy screenshot: {0}',
+                message.error || l10n.t('clipboard unavailable')
+            )
         );
     }
 
@@ -707,8 +887,8 @@ export class ScrcpyPanel {
         if (!this._scrcpyService) {
             return;
         }
-        const { x, y, deltaX, deltaY, videoWidth, videoHeight } = message;
-        this._scrcpyService.sendScroll(x, y, deltaX, deltaY, videoWidth, videoHeight);
+        const { displayId, x, y, deltaX, deltaY, videoWidth, videoHeight } = message;
+        this._scrcpyService.sendScroll(displayId, x, y, deltaX, deltaY, videoWidth, videoHeight);
     }
 
     private async _handleSelectDevice(deviceId: string) {
@@ -771,9 +951,17 @@ export class ScrcpyPanel {
         html = html.replace(/{{scriptUri}}/g, scriptUri.toString());
         html = html.replace(/{{cspSource}}/g, this._panel.webview.cspSource);
         html = html.replace(/{{viewMode}}/g, 'panel');
-        html = html.replace(/{{initialState}}/g, '{}');
+        html = html.replace(/{{initialState}}/g, webviewInitialState());
 
         return html;
+    }
+
+    /** Allow one more `ready` after the move, then drop the stale snapshot. */
+    private markMoveCompleted(): void {
+        this._moveCompleted = true;
+        setTimeout(() => {
+            this._restoreSnapshot = null;
+        }, 5000);
     }
 
     public postMessage(message: any) {

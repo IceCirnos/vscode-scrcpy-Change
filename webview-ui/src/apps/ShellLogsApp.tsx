@@ -13,6 +13,7 @@ import type {
     QuickCommand,
     ShellCommandResult,
 } from '../types';
+import { t } from '../i18n';
 import { LogsPanel } from '../components/logs/LogsPanel';
 import '../styles/logs.css';
 import '../styles/shellLogs.css';
@@ -203,9 +204,9 @@ export default function ShellLogsApp() {
                         <Terminal size={14} />
                     </div>
                     <div className="sl-title-text">
-                        <div className="sl-title-primary">ADB Shell & Logs</div>
+                        <div className="sl-title-primary">{t('ADB Shell & Logs')}</div>
                         <div className="sl-title-secondary">
-                            Run shell commands, take screenshots, record screen, and more
+                            {t('Run shell commands, take screenshots, record screen, and more')}
                         </div>
                     </div>
                 </div>
@@ -225,15 +226,15 @@ export default function ShellLogsApp() {
                 <div className="sl-grid">
                     <section className="sl-card">
                         <div className="sl-card-header">
-                            <div className="sl-card-title">Shell</div>
+                            <div className="sl-card-title">{t('Shell')}</div>
                             <div className="sl-card-actions">
                                 <button
                                     className="sl-btn focus-ring"
                                     onClick={() => postMessage({ command: 'shell-clear-history' })}
                                     type="button"
-                                    title="Clear history"
+                                    title={t('Clear history')}
                                 >
-                                    Clear history
+                                    {t('Clear history')}
                                 </button>
                             </div>
                         </div>
@@ -243,8 +244,8 @@ export default function ShellLogsApp() {
                                 className="sl-input focus-ring"
                                 placeholder={
                                     canUseDevice
-                                        ? 'e.g. getprop ro.product.model (Enter to run)'
-                                        : 'Select a device to run shell commands'
+                                        ? t('e.g. getprop ro.product.model (Enter to run)')
+                                        : t('Select a device to run shell commands')
                                 }
                                 value={shellCommand}
                                 onChange={(e) => {
@@ -291,16 +292,16 @@ export default function ShellLogsApp() {
                                 className="sl-btn primary focus-ring"
                                 onClick={() => runShell()}
                                 type="button"
-                                title={canUseDevice ? 'Run' : 'Select a device first'}
+                                title={canUseDevice ? t('Run') : t('Select a device first')}
                                 disabled={!canUseDevice || !shellCommand.trim() || shellExecuting}
                             >
                                 {shellExecuting ? (
                                     <>
                                         <Loader2 size={14} className="icon-spin" />
-                                        Running
+                                        {t('Running')}
                                     </>
                                 ) : (
-                                    'Run'
+                                    t('Run')
                                 )}
                             </button>
                         </div>
@@ -325,11 +326,11 @@ export default function ShellLogsApp() {
                             </div>
                         )}
 
-                        <div className="sl-subtitle">Quick commands</div>
+                        <div className="sl-subtitle">{t('Quick commands')}</div>
                         <div className="sl-quick">
                             {groupedQuickCommands.map(([cat, cmds]) => (
                                 <div key={cat} className="sl-quick-group">
-                                    <div className="sl-quick-cat">{cat}</div>
+                                    <div className="sl-quick-cat">{t(cat)}</div>
                                     <div className="sl-quick-list">
                                         {cmds.map((qc) => (
                                             <button
@@ -351,10 +352,10 @@ export default function ShellLogsApp() {
                             ))}
                         </div>
 
-                        <div className="sl-subtitle">History</div>
+                        <div className="sl-subtitle">{t('History')}</div>
                         <div className="sl-history">
                             {history.length === 0 ? (
-                                <div className="sl-muted">No history yet.</div>
+                                <div className="sl-muted">{t('No history yet.')}</div>
                             ) : (
                                 history.slice(0, 12).map((h) => (
                                     <button
@@ -377,35 +378,39 @@ export default function ShellLogsApp() {
 
                     <section className="sl-card">
                         <div className="sl-card-header">
-                            <div className="sl-card-title">Shell output</div>
+                            <div className="sl-card-title">{t('Shell output')}</div>
                         </div>
 
                         {!shellResult ? (
                             <div className="sl-muted">
                                 {shellExecuting
-                                    ? 'Running…'
-                                    : 'Run a command to see stdout/stderr here.'}
+                                    ? t('Running…')
+                                    : t('Run a command to see stdout/stderr here.')}
                             </div>
                         ) : (
                             <div className="sl-output">
                                 <div className="sl-output-meta">
                                     <span className="sl-mono">{shellResult.command}</span>
                                     <span className="sl-muted">
-                                        exit {shellResult.exitCode} • {shellResult.duration}ms
+                                        {t(
+                                            'exit {0} • {1}ms',
+                                            shellResult.exitCode,
+                                            shellResult.duration
+                                        )}
                                     </span>
                                 </div>
 
                                 <div className="sl-output-grid">
                                     <div>
-                                        <div className="sl-output-label">stdout</div>
+                                        <div className="sl-output-label">{t('stdout')}</div>
                                         <pre className="sl-pre">
-                                            {shellResult.stdout || '(empty)'}
+                                            {shellResult.stdout || t('(empty)')}
                                         </pre>
                                     </div>
                                     <div>
-                                        <div className="sl-output-label">stderr</div>
+                                        <div className="sl-output-label">{t('stderr')}</div>
                                         <pre className="sl-pre error">
-                                            {shellResult.stderr || '(empty)'}
+                                            {shellResult.stderr || t('(empty)')}
                                         </pre>
                                     </div>
                                 </div>
@@ -416,14 +421,14 @@ export default function ShellLogsApp() {
 
                 <section className="sl-card sl-logcard">
                     <div className="sl-card-header">
-                        <div className="sl-card-title">Logcat</div>
+                        <div className="sl-card-title">{t('Logcat')}</div>
                     </div>
 
                     {logcatError && <div className="sl-alert">{logcatError}</div>}
 
                     {crashes.length > 0 && (
                         <div className="sl-crashes">
-                            <div className="sl-subtitle">Crashes (latest first)</div>
+                            <div className="sl-subtitle">{t('Crashes (latest first)')}</div>
                             <div className="sl-crash-list">
                                 {crashes.slice(0, 5).map((c) => (
                                     <div key={c.id} className="sl-crash">
@@ -432,8 +437,11 @@ export default function ShellLogsApp() {
                                                 {c.exceptionType}
                                             </span>
                                             <span className="sl-muted">
-                                                pid {c.pid} •{' '}
-                                                {toDate(c.timestamp).toLocaleTimeString()}
+                                                {t(
+                                                    'pid {0} • {1}',
+                                                    c.pid,
+                                                    toDate(c.timestamp).toLocaleTimeString()
+                                                )}
                                             </span>
                                         </div>
                                         <div className="sl-crash-msg">{c.exceptionMessage}</div>

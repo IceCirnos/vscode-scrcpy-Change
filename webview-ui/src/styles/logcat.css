@@ -490,6 +490,9 @@
 }
 
 .enhanced-logs-quick-filter-btn {
+  display: flex;
+  align-items: center;
+  gap: 5px;
   padding: 0 12px;
   height: 36px;
   border-radius: 10px;
@@ -576,28 +579,10 @@
   background: rgba(88, 166, 255, 0.08);
 }
 
-/* Level Icons */
-.enhanced-log-level-icon {
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 11px;
-  font-weight: 800;
-  flex-shrink: 0;
-  margin-top: 2px;
-}
-
+/* Level is indicated only by row colour, so copied text stays clean. */
 .enhanced-log-entry[data-level="V"] {
   background: rgba(139, 148, 158, 0.04);
   border-left-color: rgba(139, 148, 158, 0.4);
-}
-
-.enhanced-log-entry[data-level="V"] .enhanced-log-level-icon {
-  background: rgba(139, 148, 158, 0.2);
-  color: #8b949e;
 }
 
 .enhanced-log-entry[data-level="D"] {
@@ -605,19 +590,9 @@
   border-left-color: rgba(88, 166, 255, 0.4);
 }
 
-.enhanced-log-entry[data-level="D"] .enhanced-log-level-icon {
-  background: rgba(88, 166, 255, 0.2);
-  color: #58a6ff;
-}
-
 .enhanced-log-entry[data-level="I"] {
   background: rgba(63, 185, 80, 0.04);
   border-left-color: rgba(63, 185, 80, 0.4);
-}
-
-.enhanced-log-entry[data-level="I"] .enhanced-log-level-icon {
-  background: rgba(63, 185, 80, 0.2);
-  color: #3fb950;
 }
 
 .enhanced-log-entry[data-level="W"] {
@@ -625,29 +600,14 @@
   border-left-color: rgba(210, 153, 34, 0.5);
 }
 
-.enhanced-log-entry[data-level="W"] .enhanced-log-level-icon {
-  background: rgba(210, 153, 34, 0.25);
-  color: #d29922;
-}
-
 .enhanced-log-entry[data-level="E"] {
   background: rgba(248, 81, 73, 0.08);
   border-left-color: rgba(248, 81, 73, 0.6);
 }
 
-.enhanced-log-entry[data-level="E"] .enhanced-log-level-icon {
-  background: rgba(248, 81, 73, 0.3);
-  color: #f85149;
-}
-
 .enhanced-log-entry[data-level="F"] {
   background: rgba(255, 107, 107, 0.1);
   border-left-color: rgba(255, 107, 107, 0.7);
-}
-
-.enhanced-log-entry[data-level="F"] .enhanced-log-level-icon {
-  background: rgba(255, 107, 107, 0.35);
-  color: #ff6b6b;
 }
 
 /* Log Content */
@@ -694,6 +654,16 @@
   color: var(--vsc-text);
   word-break: break-word;
   white-space: pre-wrap;  /* Preserve whitespace including leading spaces */
+}
+
+/* Exact adb logcat line, including timestamp / pid / tag, for raw mode. */
+.enhanced-log-raw-message {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--vsc-text);
+  white-space: pre-wrap;
+  word-break: break-word;
+  tab-size: 4;
 }
 
 /* Syntax Highlighting */

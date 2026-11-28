@@ -1,6 +1,7 @@
 import { memo, useMemo } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { LogcatEntry } from '../../types';
+import { getLocale } from '../../i18n';
 
 type HighlightMode = {
     query: string;
@@ -118,7 +119,7 @@ export const LogEntryRow = memo(function LogEntryRow({
 
     const timeStr = useMemo(() => {
         const date = toDate(entry.timestamp);
-        return date.toLocaleTimeString('en-US', {
+        return date.toLocaleTimeString(getLocale() === 'zh-CN' ? 'zh-CN' : 'en-US', {
             hour12: false,
             hour: '2-digit',
             minute: '2-digit',

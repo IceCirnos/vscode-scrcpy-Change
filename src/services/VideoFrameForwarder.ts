@@ -7,14 +7,23 @@
  * where a dropped stream may safely resume.
  */
 export type ScrcpyVideoPacket =
-    | { type: 'config'; data: Uint8Array }
-    | { type: 'frame'; data: Uint8Array; keyframe: boolean; pts: number };
+    | { type: 'config'; displayId: number; data: Uint8Array }
+    | {
+          type: 'frame';
+          displayId: number;
+          data: Uint8Array;
+          keyframe: boolean;
+          pts: number;
+      };
 
 export interface VideoFrameForwarderOptions {
     postMessage: (message: unknown) => unknown;
     /** False when the webview cannot usefully render (hidden view, occluded panel). */
     isDeliverable: () => boolean;
+    /** Requests a keyframe for this forwarder's display. */
     requestKeyFrame: () => void;
+    /** Display whose stream this forwarder owns. */
+    displayId: number;
 }
 
 export interface VideoFrameForwarderStats {
@@ -62,6 +71,11 @@ export class VideoFrameForwarder {
 
     /** Bound so it can be handed straight to `ScrcpyServiceEvents.onVideoPacket`. */
     handlePacket = (packet: ScrcpyVideoPacket): void => {
+        // One forwarder owns one display stream; ignore anything misrouted.
+        if (packet.displayId !== this.options.displayId) {
+            return;
+        }
+
         // Cached before the deliverable check: a configuration packet that arrives
         // while the surface is hidden is still the only SPS/PPS this stream will
         // send, and the keyframe that resumes it has to carry them.
@@ -82,7 +96,11 @@ export class VideoFrameForwarder {
         if (packet.type === 'config') {
             // Posted as a fresh copy: postMessage may transfer the buffer, which
             // would detach the cached one.
-            this.options.postMessage({ type: 'video-config', data: copyToBuffer(packet.data) });
+            this.options.postMessage({
+                type: 'video-config',
+                displayId: this.options.displayId,
+                data: copyToBuffer(packet.data),
+            });
             return;
         }
 
@@ -103,6 +121,7 @@ export class VideoFrameForwarder {
         this.stats.forwarded++;
         this.options.postMessage({
             type: 'video',
+            displayId: this.options.displayId,
             k: packet.keyframe ? 1 : 0,
             pts: packet.pts,
             data: packet.keyframe ? this.withConfig(packet.data) : exactBuffer(packet.data),
@@ -142,7 +161,7 @@ export class VideoFrameForwarder {
         this.dropUntilKeyframe = true;
 
         // Ordering matters: the reset must reach the webview before the new frames do
-        this.options.postMessage({ type: 'video-reset' });
+        this.options.postMessage({ type: 'video-reset', displayId: this.options.displayId });
         this.options.requestKeyFrame();
     }
 

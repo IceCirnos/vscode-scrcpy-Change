@@ -1,5 +1,6 @@
 import { useState, useCallback, useMemo, useRef, useEffect, memo } from 'react';
 import type { AppInfo } from '../types';
+import { t } from '../i18n';
 
 interface AppLauncherProps {
     apps: AppInfo[];
@@ -96,7 +97,7 @@ export const AppLauncher = memo(function AppLauncher({
                     ref={searchRef}
                     type="text"
                     className="app-launcher-search"
-                    placeholder="Search apps..."
+                    placeholder={t('Search apps...')}
                     value={searchQuery}
                     onChange={handleSearchChange}
                     onFocus={handleFocus}
@@ -113,7 +114,7 @@ export const AppLauncher = memo(function AppLauncher({
                             e.stopPropagation();
                             onRefresh();
                         }}
-                        title="Refresh app list"
+                        title={t('Refresh app list')}
                         disabled={isLoading}
                     >
                         <svg
@@ -134,23 +135,23 @@ export const AppLauncher = memo(function AppLauncher({
                 <div className="app-launcher-dropdown">
                     {isLoading && apps.length === 0 ? (
                         <div className="app-launcher-loading">
-                            <p>Loading apps...</p>
+                            <p>{t('Loading apps...')}</p>
                         </div>
                     ) : apps.length === 0 ? (
                         <div className="app-launcher-empty">
-                            <p>No apps loaded</p>
+                            <p>{t('No apps loaded')}</p>
                             {onRefresh && (
                                 <p className="app-launcher-empty-hint">
-                                    Click refresh to load apps
+                                    {t('Click refresh to load apps')}
                                 </p>
                             )}
                         </div>
                     ) : filteredApps.length === 0 ? (
                         <div className="app-launcher-empty">
-                            <p>No apps found</p>
+                            <p>{t('No apps found')}</p>
                             {searchQuery && (
                                 <p className="app-launcher-empty-hint">
-                                    Try a different search term
+                                    {t('Try a different search term')}
                                 </p>
                             )}
                         </div>
@@ -181,13 +182,19 @@ export const AppLauncher = memo(function AppLauncher({
                                         </div>
                                     </div>
                                     {app.isDebug && (
-                                        <div className="app-launcher-debug-badge">DEBUG</div>
+                                        <div className="app-launcher-debug-badge">{t('DEBUG')}</div>
                                     )}
                                 </button>
                             ))}
                             {filteredApps.length > 50 && (
                                 <div className="app-launcher-more">
-                                    <p>Showing first 50 of {filteredApps.length} apps</p>
+                                    <p>
+                                        {t(
+                                            'Showing first {0} of {1} apps',
+                                            50,
+                                            filteredApps.length
+                                        )}
+                                    </p>
                                 </div>
                             )}
                         </div>

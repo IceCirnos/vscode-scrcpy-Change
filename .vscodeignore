@@ -18,6 +18,7 @@ vscode-scrcpy-*.vsix
 **/tsconfig.json
 **/*.ts
 **/CLAUDE.md
+AGENTS.md
 
 # Source maps never ship. A "!dist/**" re-include used to sit above this line and
 # un-ignored them again, which is how an 894 KB dist/extension.js.map ended up in

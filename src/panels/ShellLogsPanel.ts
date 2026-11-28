@@ -1,6 +1,8 @@
 import * as vscode from 'vscode';
+import { l10n } from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
+import { webviewInitialState } from '../i18n';
 import { AdbShellService } from '../services/AdbShellService';
 import { AdbLogcatService } from '../services/AdbLogcatService';
 import { DeviceManager } from '../services/DeviceManager';
@@ -32,7 +34,7 @@ export class ShellLogsPanel {
 
         const panel = vscode.window.createWebviewPanel(
             ShellLogsPanel.viewType,
-            'ADB Shell & Logs',
+            l10n.t('ADB Shell & Logs'),
             column || vscode.ViewColumn.One,
             {
                 enableScripts: true,
@@ -189,7 +191,7 @@ export class ShellLogsPanel {
                 result: {
                     command: safeCmd,
                     stdout: '',
-                    stderr: 'No device selected',
+                    stderr: l10n.t('No device selected'),
                     exitCode: 1,
                     duration: 0,
                 },
@@ -232,7 +234,7 @@ export class ShellLogsPanel {
 
     private async _startLogcat(options: any): Promise<void> {
         if (!this._currentDeviceId) {
-            this._postMessage({ type: 'logcat-error', error: 'No device selected' });
+            this._postMessage({ type: 'logcat-error', error: l10n.t('No device selected') });
             return;
         }
 
@@ -302,7 +304,7 @@ export class ShellLogsPanel {
         html = html.replace(/{{scriptUri}}/g, scriptUri.toString());
         html = html.replace(/{{cspSource}}/g, this._panel.webview.cspSource);
         html = html.replace(/{{viewMode}}/g, 'panel');
-        html = html.replace(/{{initialState}}/g, JSON.stringify(initialState));
+        html = html.replace(/{{initialState}}/g, webviewInitialState(initialState));
 
         return html;
     }

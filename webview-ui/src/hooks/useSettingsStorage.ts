@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { vscode } from '../vscode';
 import { DEFAULT_ZOOM, clampZoom } from './useZoom';
 
-interface AppSettings {
+export interface AppSettings {
     gradientColor1?: string;
     gradientColor2?: string;
     deviceSkinColor?: string;
@@ -18,6 +18,12 @@ interface AppSettings {
     cursorStyle?: 'crosshair' | 'default';
     zoom?: number;
     persistentMirroring?: boolean;
+    /** Right-clicking a mirrored screen sends the Android Back key. */
+    rightClickBack?: boolean;
+    /** Displays to mirror together. Always contains at least the primary display. */
+    displayIds?: number[];
+    /** Manual orientation for the multi-display grid. */
+    gridLayout?: 'auto' | 'horizontal' | 'vertical';
 }
 
 const DEFAULT_SETTINGS: AppSettings = {
@@ -36,6 +42,9 @@ const DEFAULT_SETTINGS: AppSettings = {
     cursorStyle: 'crosshair',
     zoom: DEFAULT_ZOOM,
     persistentMirroring: false,
+    rightClickBack: true,
+    displayIds: [0],
+    gridLayout: 'auto',
 };
 
 const STORAGE_KEY = 'scrcpy-app-settings';
@@ -73,6 +82,36 @@ export function useSettingsStorage() {
 
                 // Validate zoom (must be within the supported zoom range)
                 migratedSettings.zoom = clampZoom(migratedSettings.zoom ?? DEFAULT_ZOOM);
+
+                // Treat a corrupt value as the default enabled gesture.
+                migratedSettings.rightClickBack =
+                    typeof migratedSettings.rightClickBack === 'boolean'
+                        ? migratedSettings.rightClickBack
+                        : true;
+
+                // Validate displays; an empty or corrupt selection must still mirror
+                // the primary screen.
+                const displayIds = migratedSettings.displayIds;
+                migratedSettings.displayIds =
+                    Array.isArray(displayIds) && displayIds.length > 0
+                        ? Array.from(
+                              new Set(
+                                  displayIds.filter(
+                                      (id): id is number => Number.isInteger(id) && id >= 0
+                                  )
+                              )
+                          )
+                        : [];
+                if (migratedSettings.displayIds.length === 0) {
+                    migratedSettings.displayIds = [0];
+                }
+
+                // A corrupt layout value must not produce an undefined grid class.
+                if (
+                    !['auto', 'horizontal', 'vertical'].includes(migratedSettings.gridLayout || '')
+                ) {
+                    migratedSettings.gridLayout = 'auto';
+                }
 
                 setSettings(migratedSettings);
 

@@ -1,4 +1,5 @@
 import { spawn } from 'child_process';
+import { l10n } from 'vscode';
 import { AdbPathResolver } from './AdbPathResolver';
 
 export interface AdbCommandResult {
@@ -88,7 +89,9 @@ export class AdbCommandRunner {
     ): Promise<string> {
         const result = await this.shellDetailed(deviceId, command, timeoutMs);
         if (result.exitCode !== 0) {
-            throw new Error(result.stderr.trim() || `Command failed with code ${result.exitCode}`);
+            throw new Error(
+                result.stderr.trim() || l10n.t('Command failed with code {0}', result.exitCode)
+            );
         }
         return result.stdout.trim();
     }
@@ -194,7 +197,11 @@ export class AdbCommandRunner {
                           adb.kill();
                           reject(
                               new Error(
-                                  `ADB command timed out after ${timeoutMs}ms: ${args.join(' ')}`
+                                  l10n.t(
+                                      'ADB command timed out after {0}ms: {1}',
+                                      timeoutMs,
+                                      args.join(' ')
+                                  )
                               )
                           );
                       }, timeoutMs);
@@ -224,7 +231,7 @@ export class AdbCommandRunner {
             });
 
             adb.on('error', (err) => {
-                finish(() => reject(new Error(`ADB command error: ${err.message}`)));
+                finish(() => reject(new Error(l10n.t('ADB command error: {0}', err.message))));
             });
         });
     }
@@ -253,7 +260,13 @@ export class AdbCommandRunner {
                     timer = setTimeout(
                         () =>
                             reject(
-                                new Error(`ADB command timed out after ${timeoutMs}ms: ${label}`)
+                                new Error(
+                                    l10n.t(
+                                        'ADB command timed out after {0}ms: {1}',
+                                        timeoutMs,
+                                        label
+                                    )
+                                )
                             ),
                         timeoutMs
                     );

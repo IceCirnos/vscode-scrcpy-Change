@@ -1,6 +1,7 @@
-import { useState, useEffect, memo } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, memo, type ReactNode } from 'react';
 import {
     Smartphone,
+    Monitor,
     ChevronLeft,
     ChevronDown,
     Circle,
@@ -12,12 +13,31 @@ import {
     MoreVertical,
     Settings,
     RotateCw,
+    RotateCcw,
     Check,
+    ExternalLink,
+    CloudUpload,
+    FolderOpen,
+    BugPlay,
+    Terminal,
 } from 'lucide-react';
-import type { ConnectionStatus, DeviceListItem } from '../types';
+import type {
+    ConnectionStatus,
+    DeviceListItem,
+    DisplayInfo,
+    GridLayout,
+    MirrorToolId,
+} from '../types';
+import { vscode } from '../vscode';
 import { SettingsPanel } from './SettingsPanel';
 import { MorePanel } from './MorePanel';
 import { Tooltip } from './Tooltip';
+import { t } from '../i18n';
+
+// One 32px button plus the 2px flex gap between toolbar buttons.
+const TOOL_SLOT_WIDTH = 34;
+// The device selector is flex:1 but must never shrink below this (see markup).
+const DEVICE_GROUP_MIN_WIDTH = 50;
 
 interface ToolbarProps {
     status: ConnectionStatus;
@@ -54,6 +74,17 @@ interface ToolbarProps {
     onResetSettings?: () => void;
     persistentMirroring?: boolean;
     onPersistentMirroringChange?: (enabled: boolean) => void;
+    rightClickBack?: boolean;
+    onRightClickBackChange?: (enabled: boolean) => void;
+    gridLayout?: GridLayout;
+    onGridLayoutChange?: (layout: GridLayout) => void;
+    onOpenInNewWindow?: () => void;
+    displays?: DisplayInfo[];
+    selectedDisplayIds?: number[];
+    onToggleDisplay?: (displayId: number) => void;
+    onRefreshDisplays?: () => void;
+    isLoadingDisplays?: boolean;
+    activeDisplayId?: number;
 }
 
 export const Toolbar = memo(function Toolbar({
@@ -91,12 +122,31 @@ export const Toolbar = memo(function Toolbar({
     onResetSettings,
     persistentMirroring = false,
     onPersistentMirroringChange,
+    rightClickBack,
+    onRightClickBackChange,
+    gridLayout = 'auto',
+    onGridLayoutChange,
+    onOpenInNewWindow,
+    displays = [],
+    selectedDisplayIds = [],
+    onToggleDisplay,
+    onRefreshDisplays,
+    isLoadingDisplays = false,
+    activeDisplayId,
 }: ToolbarProps) {
     const isConnected = status === 'connected';
     const isConnecting = status === 'connecting';
     const [showDeviceDropdown, setShowDeviceDropdown] = useState(false);
+    const [showDisplayDropdown, setShowDisplayDropdown] = useState(false);
     const [showSettingsPanel, setShowSettingsPanel] = useState(false);
     const [showMorePanel, setShowMorePanel] = useState(false);
+    // Tools start docked in the bottom bar. Width measurement may fold the tail
+    // into More, but the default is always "show everything".
+    const [visibleToolCount, setVisibleToolCount] = useState(4);
+    const rowRef = useRef<HTMLDivElement>(null);
+    const displayGroupRef = useRef<HTMLDivElement>(null);
+    const navGroupRef = useRef<HTMLDivElement>(null);
+    const actionsGroupRef = useRef<HTMLDivElement>(null);
 
     // Quick control toggle states (persisted in Toolbar so they survive panel close/open)
     const [screenOff, setScreenOff] = useState(false);
@@ -113,6 +163,42 @@ export const Toolbar = memo(function Toolbar({
         }
     }, [status]);
 
+    // Decide how many tools fit in the bar. The device selector is allowed to
+    // shrink to its minimum, every other group is measured as-is, and only the
+    // tools that do not fit are handed back to the More panel.
+    useLayoutEffect(() => {
+        const row = rowRef.current;
+        const displayGroup = displayGroupRef.current;
+        const navGroup = navGroupRef.current;
+        const actionsGroup = actionsGroupRef.current;
+        if (!row || !displayGroup || !navGroup || !actionsGroup) {
+            return;
+        }
+
+        const measure = () => {
+            // Four gaps between the five groups in the row.
+            const fixedWidth =
+                displayGroup.offsetWidth + navGroup.offsetWidth + actionsGroup.offsetWidth + 16;
+            const available = row.clientWidth - DEVICE_GROUP_MIN_WIDTH - fixedWidth;
+            const next = Math.max(0, Math.min(4, Math.floor(available / TOOL_SLOT_WIDTH)));
+            setVisibleToolCount((previous) => (previous === next ? previous : next));
+        };
+
+        measure();
+
+        if (typeof ResizeObserver === 'undefined') {
+            window.addEventListener('resize', measure);
+            return () => window.removeEventListener('resize', measure);
+        }
+
+        const observer = new ResizeObserver(measure);
+        observer.observe(row);
+        observer.observe(displayGroup);
+        observer.observe(navGroup);
+        observer.observe(actionsGroup);
+        return () => observer.disconnect();
+    }, []);
+
     const selectedDevice = devices.find((d) => d.id === selectedDeviceId);
     const statusDotClass =
         status === 'connected'
@@ -121,10 +207,86 @@ export const Toolbar = memo(function Toolbar({
               ? 'connecting'
               : 'disconnected';
 
+    const displaySummary =
+        selectedDisplayIds.length > 1
+            ? t('{0} displays', selectedDisplayIds.length)
+            : selectedDisplayIds.length === 1
+              ? t('Display {0}', selectedDisplayIds[0])
+              : t('Displays');
+
     const handleDeviceSelect = (deviceId: string) => {
         onSelectDevice(deviceId);
         setShowDeviceDropdown(false);
     };
+
+    const closeOverlays = () => {
+        setShowMorePanel(false);
+        setShowSettingsPanel(false);
+        setShowDeviceDropdown(false);
+        setShowDisplayDropdown(false);
+    };
+
+    const toolItems: Array<{
+        id: MirrorToolId;
+        label: string;
+        description: string;
+        icon: ReactNode;
+        tooltipIcon: ReactNode;
+        iconColor: 'blue' | 'green' | 'yellow';
+        onClick: () => void;
+    }> = [
+        {
+            id: 'apk',
+            label: t('APK Installer'),
+            description: t('Drop or select APK files to install'),
+            icon: <CloudUpload size={14} />,
+            tooltipIcon: <CloudUpload size={10} />,
+            iconColor: 'blue',
+            onClick: () => {
+                setShowMorePanel(true);
+                setShowSettingsPanel(false);
+                setShowDeviceDropdown(false);
+                setShowDisplayDropdown(false);
+            },
+        },
+        {
+            id: 'files',
+            label: t('File Manager'),
+            description: t('Browse device files'),
+            icon: <FolderOpen size={14} />,
+            tooltipIcon: <FolderOpen size={10} />,
+            iconColor: 'green',
+            onClick: () => {
+                closeOverlays();
+                vscode.postMessage({ command: 'open-file-manager' });
+            },
+        },
+        {
+            id: 'logcat',
+            label: t('ADB Logcat'),
+            description: t('Real-time Android device logs'),
+            icon: <BugPlay size={14} />,
+            tooltipIcon: <BugPlay size={10} />,
+            iconColor: 'blue',
+            onClick: () => {
+                closeOverlays();
+                vscode.postMessage({ command: 'open-logcat' });
+            },
+        },
+        {
+            id: 'shell',
+            label: t('ADB Shell'),
+            description: t('Run commands, screenshots, and more'),
+            icon: <Terminal size={14} />,
+            tooltipIcon: <Terminal size={10} />,
+            iconColor: 'yellow',
+            onClick: () => {
+                closeOverlays();
+                vscode.postMessage({ command: 'open-shell-logs' });
+            },
+        },
+    ];
+    const hiddenToolIds = toolItems.slice(visibleToolCount).map((tool) => tool.id);
 
     return (
         <div className={`toolbar-container ${toolbarPosition === 'top' ? 'toolbar-at-top' : ''}`}>
@@ -153,6 +315,10 @@ export const Toolbar = memo(function Toolbar({
                     onCursorStyleChange={onCursorStyleChange}
                     persistentMirroring={persistentMirroring}
                     onPersistentMirroringChange={onPersistentMirroringChange}
+                    rightClickBack={rightClickBack}
+                    onRightClickBackChange={onRightClickBackChange}
+                    gridLayout={gridLayout}
+                    onGridLayoutChange={onGridLayoutChange}
                     onResetSettings={onResetSettings}
                 />
             )}
@@ -162,6 +328,7 @@ export const Toolbar = memo(function Toolbar({
                 <MorePanel
                     onClose={() => setShowMorePanel(false)}
                     toolbarPosition={toolbarPosition}
+                    hiddenTools={hiddenToolIds}
                     screenOff={screenOff}
                     onScreenOffChange={setScreenOff}
                     showTouches={showTouches}
@@ -170,11 +337,12 @@ export const Toolbar = memo(function Toolbar({
                     onStayAwakeChange={setStayAwake}
                     darkMode={darkMode}
                     onDarkModeChange={setDarkMode}
+                    activeDisplayId={activeDisplayId}
                 />
             )}
 
             <div className={`toolbar ${toolbarPosition === 'top' ? 'toolbar-at-top' : ''}`}>
-                <div className="toolbar-row">
+                <div className="toolbar-row" ref={rowRef}>
                     {/* Left: Device Selector */}
                     <div className="toolbar-group" style={{ flex: 1, minWidth: 50 }}>
                         <div className="device-selector">
@@ -182,6 +350,7 @@ export const Toolbar = memo(function Toolbar({
                                 className="device-selector-btn"
                                 onClick={() => {
                                     setShowDeviceDropdown(!showDeviceDropdown);
+                                    setShowDisplayDropdown(false);
                                     setShowSettingsPanel(false);
                                     setShowMorePanel(false);
                                 }}
@@ -200,7 +369,7 @@ export const Toolbar = memo(function Toolbar({
                                         />
                                     </div>
                                     <span className="device-name">
-                                        {selectedDevice?.name || 'No Device'}
+                                        {selectedDevice?.name || t('No Device')}
                                     </span>
                                 </div>
                                 <ChevronDown size={10} />
@@ -210,7 +379,9 @@ export const Toolbar = memo(function Toolbar({
                             {showDeviceDropdown && (
                                 <div className="toolbar-device-dropdown">
                                     <div className="device-dropdown-header">
-                                        <span className="device-dropdown-title">Devices</span>
+                                        <span className="device-dropdown-title">
+                                            {t('Devices')}
+                                        </span>
                                         <button
                                             className="btn-icon"
                                             style={{ width: 28, height: 28 }}
@@ -218,7 +389,7 @@ export const Toolbar = memo(function Toolbar({
                                                 e.stopPropagation();
                                                 onRefreshDevices();
                                             }}
-                                            title="Scan for devices"
+                                            title={t('Scan for devices')}
                                         >
                                             <RotateCw size={14} />
                                         </button>
@@ -233,7 +404,7 @@ export const Toolbar = memo(function Toolbar({
                                                     fontSize: '12px',
                                                 }}
                                             >
-                                                No devices found
+                                                {t('No devices found')}
                                             </div>
                                         ) : (
                                             devices.map((device) => (
@@ -273,11 +444,109 @@ export const Toolbar = memo(function Toolbar({
                         </div>
                     </div>
 
+                    {/* Displays: next to device selection for quick multi-display setup */}
+                    <div className="toolbar-group toolbar-display-group" ref={displayGroupRef}>
+                        <div
+                            className={`display-selector ${
+                                toolbarPosition === 'top' ? 'open-down' : 'open-up'
+                            }`}
+                        >
+                            <button
+                                className="display-selector-btn"
+                                onClick={() => {
+                                    setShowDisplayDropdown(!showDisplayDropdown);
+                                    setShowDeviceDropdown(false);
+                                    setShowSettingsPanel(false);
+                                    setShowMorePanel(false);
+                                }}
+                                title={t('Select displays')}
+                                aria-label={t('Select displays')}
+                            >
+                                <Monitor size={14} />
+                                <span className="display-selector-label">{displaySummary}</span>
+                                <ChevronDown
+                                    size={10}
+                                    className={`device-selector-arrow ${
+                                        showDisplayDropdown ? 'open' : ''
+                                    }`}
+                                />
+                            </button>
+
+                            {showDisplayDropdown && (
+                                <div className="toolbar-display-dropdown">
+                                    <div className="device-dropdown-header">
+                                        <span className="device-dropdown-title">
+                                            {t('Displays')}
+                                        </span>
+                                        <button
+                                            className="btn-icon"
+                                            style={{ width: 24, height: 24 }}
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                onRefreshDisplays?.();
+                                            }}
+                                            disabled={isLoadingDisplays}
+                                            title={t('Refresh displays')}
+                                        >
+                                            <RotateCcw
+                                                size={13}
+                                                className={isLoadingDisplays ? 'icon-spin' : ''}
+                                            />
+                                        </button>
+                                    </div>
+                                    <div className="display-options">
+                                        {displays.length === 0 ? (
+                                            <div className="display-empty">
+                                                {isLoadingDisplays
+                                                    ? t('Detecting displays…')
+                                                    : t('No displays detected')}
+                                            </div>
+                                        ) : (
+                                            displays.map((display) => {
+                                                const selected = selectedDisplayIds.includes(
+                                                    display.id
+                                                );
+                                                return (
+                                                    <button
+                                                        key={display.id}
+                                                        className={`display-option${
+                                                            selected ? ' selected' : ''
+                                                        }`}
+                                                        onClick={() =>
+                                                            onToggleDisplay?.(display.id)
+                                                        }
+                                                        disabled={!onToggleDisplay}
+                                                        title={t('Toggle this display')}
+                                                    >
+                                                        <span className="display-option-check">
+                                                            {selected && <Check size={12} />}
+                                                        </span>
+                                                        <span className="display-option-name">
+                                                            {t('Display {0}', display.id)}
+                                                        </span>
+                                                        {display.resolution && (
+                                                            <span className="display-option-resolution">
+                                                                {display.resolution}
+                                                            </span>
+                                                        )}
+                                                    </button>
+                                                );
+                                            })
+                                        )}
+                                    </div>
+                                    <div className="display-section-hint toolbar-display-hint">
+                                        {t('Selected displays are mirrored together in a grid.')}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+
                     {/* Center: Navigation Controls */}
-                    <div className="toolbar-group" style={{ padding: '0 4px' }}>
+                    <div className="toolbar-group" style={{ padding: '0 4px' }} ref={navGroupRef}>
                         <Tooltip
-                            content="Back"
-                            description="Navigate back on device"
+                            content={t('Back')}
+                            description={t('Navigate back on device')}
                             icon={<ChevronLeft size={10} />}
                             iconColor="gray"
                         >
@@ -286,8 +555,8 @@ export const Toolbar = memo(function Toolbar({
                             </button>
                         </Tooltip>
                         <Tooltip
-                            content="Home"
-                            description="Go to home screen"
+                            content={t('Home')}
+                            description={t('Go to home screen')}
                             icon={<Circle size={8} />}
                             iconColor="gray"
                         >
@@ -296,8 +565,8 @@ export const Toolbar = memo(function Toolbar({
                             </button>
                         </Tooltip>
                         <Tooltip
-                            content="Recent Apps"
-                            description="View recent applications"
+                            content={t('Recent Apps')}
+                            description={t('View recent applications')}
                             icon={<Square size={10} />}
                             iconColor="gray"
                         >
@@ -311,14 +580,40 @@ export const Toolbar = memo(function Toolbar({
                         </Tooltip>
                     </div>
 
+                    {/* Tools: docked by default; only overflow goes into More. */}
+                    <div
+                        className="toolbar-group toolbar-tools-group"
+                        aria-label={t('Additional Tools')}
+                    >
+                        {toolItems.slice(0, visibleToolCount).map((tool) => (
+                            <Tooltip
+                                key={tool.id}
+                                content={tool.label}
+                                description={tool.description}
+                                icon={tool.tooltipIcon}
+                                iconColor={tool.iconColor}
+                                position="top"
+                                align="right"
+                            >
+                                <button
+                                    className="btn-icon"
+                                    onClick={tool.onClick}
+                                    aria-label={tool.label}
+                                >
+                                    {tool.icon}
+                                </button>
+                            </Tooltip>
+                        ))}
+                    </div>
+
                     {/* Right: Actions */}
-                    <div className="toolbar-group">
+                    <div className="toolbar-group" ref={actionsGroupRef}>
                         <Tooltip
-                            content={isConnected ? 'Stop Mirroring' : 'Start Mirroring'}
+                            content={isConnected ? t('Stop Mirroring') : t('Start Mirroring')}
                             description={
                                 isConnected
-                                    ? 'Stop screen mirroring session'
-                                    : 'Begin screen mirroring session'
+                                    ? t('Stop screen mirroring session')
+                                    : t('Begin screen mirroring session')
                             }
                             icon={isConnected ? <StopIcon size={10} /> : <Play size={10} />}
                             iconColor={isConnected ? 'red' : 'green'}
@@ -337,8 +632,8 @@ export const Toolbar = memo(function Toolbar({
                             </button>
                         </Tooltip>
                         <Tooltip
-                            content={isCapturing ? 'Capturing…' : 'Screenshot'}
-                            description="Capture device screen to clipboard"
+                            content={isCapturing ? t('Capturing…') : t('Screenshot')}
+                            description={t('Capture device screen to clipboard')}
                             icon={<Camera size={10} />}
                             iconColor="blue"
                             position="top"
@@ -357,8 +652,24 @@ export const Toolbar = memo(function Toolbar({
                             </button>
                         </Tooltip>
                         <Tooltip
-                            content="More Options"
-                            description="APK install & additional tools"
+                            content={t('Open in New Window')}
+                            description={t('Move mirror into a separate VS Code window')}
+                            icon={<ExternalLink size={10} />}
+                            iconColor="blue"
+                            position="top"
+                            align="right"
+                        >
+                            <button
+                                className="btn-icon"
+                                onClick={onOpenInNewWindow}
+                                disabled={!onOpenInNewWindow}
+                            >
+                                <ExternalLink size={14} />
+                            </button>
+                        </Tooltip>
+                        <Tooltip
+                            content={t('More Options')}
+                            description={t('APK install & additional tools')}
                             icon={<MoreVertical size={10} />}
                             iconColor="blue"
                             position="top"
@@ -370,14 +681,15 @@ export const Toolbar = memo(function Toolbar({
                                     setShowMorePanel(!showMorePanel);
                                     setShowSettingsPanel(false);
                                     setShowDeviceDropdown(false);
+                                    setShowDisplayDropdown(false);
                                 }}
                             >
                                 <MoreVertical size={14} />
                             </button>
                         </Tooltip>
                         <Tooltip
-                            content="Settings"
-                            description="Configure quality, FPS & audio options"
+                            content={t('Settings')}
+                            description={t('Configure quality, FPS & audio options')}
                             icon={<Settings size={10} />}
                             iconColor="gray"
                             position="top"
@@ -389,6 +701,7 @@ export const Toolbar = memo(function Toolbar({
                                     setShowSettingsPanel(!showSettingsPanel);
                                     setShowMorePanel(false);
                                     setShowDeviceDropdown(false);
+                                    setShowDisplayDropdown(false);
                                 }}
                             >
                                 <Settings size={14} />

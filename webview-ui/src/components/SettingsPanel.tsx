@@ -15,12 +15,19 @@ import {
     Edit3,
     Smartphone,
     Pin,
+    ChevronLeft,
     ChevronDown,
     Crosshair,
     MousePointer,
     RotateCcw,
     AlertTriangle,
+    LayoutGrid,
+    Columns2,
+    Rows2,
+    type LucideIcon,
 } from 'lucide-react';
+import type { GridLayout } from '../types';
+import { t } from '../i18n';
 
 interface SettingsPanelProps {
     onClose: () => void;
@@ -45,6 +52,10 @@ interface SettingsPanelProps {
     onCursorStyleChange?: (style: 'crosshair' | 'default') => void;
     persistentMirroring?: boolean;
     onPersistentMirroringChange?: (enabled: boolean) => void;
+    rightClickBack?: boolean;
+    onRightClickBackChange?: (enabled: boolean) => void;
+    gridLayout?: GridLayout;
+    onGridLayoutChange?: (layout: GridLayout) => void;
     onResetSettings?: () => void;
 }
 
@@ -70,6 +81,10 @@ export function SettingsPanel({
     onCursorStyleChange,
     persistentMirroring = false,
     onPersistentMirroringChange,
+    rightClickBack = true,
+    onRightClickBackChange,
+    gridLayout = 'auto',
+    onGridLayoutChange,
     onResetSettings,
 }: SettingsPanelProps) {
     const [localQuality, setLocalQuality] = useState(quality);
@@ -81,6 +96,7 @@ export function SettingsPanel({
     const [showGradientPicker, setShowGradientPicker] = useState(false);
     const [showSkinColorPicker, setShowSkinColorPicker] = useState(false);
     const [showCursorDropdown, setShowCursorDropdown] = useState(false);
+    const [showLayoutDropdown, setShowLayoutDropdown] = useState(false);
     const [showResetConfirm, setShowResetConfirm] = useState(false);
 
     // Sync local state with props
@@ -118,22 +134,22 @@ export function SettingsPanel({
     const fpsOptions = [
         {
             value: '30',
-            label: '30 FPS',
-            desc: 'Power saving',
+            label: t('30 FPS'),
+            desc: t('Power saving'),
             icon: Battery,
             color: 'var(--vsc-yellow)',
         },
         {
             value: '60',
-            label: '60 FPS',
-            desc: 'Standard',
+            label: t('60 FPS'),
+            desc: t('Standard'),
             icon: Gauge,
             color: 'var(--vsc-green)',
         },
         {
             value: '90',
-            label: '90 FPS',
-            desc: 'High refresh',
+            label: t('90 FPS'),
+            desc: t('High refresh'),
             icon: Zap,
             color: 'var(--vsc-blue)',
         },
@@ -142,22 +158,22 @@ export function SettingsPanel({
     const bitrateOptions = [
         {
             value: '8',
-            label: '8 Mbps',
-            desc: 'Standard quality',
+            label: t('8 Mbps'),
+            desc: t('Standard quality'),
             icon: Signal,
             color: 'var(--vsc-green)',
         },
         {
             value: '20',
-            label: '20 Mbps',
-            desc: 'High quality',
+            label: t('20 Mbps'),
+            desc: t('High quality'),
             icon: TrendingUp,
             color: 'var(--vsc-blue)',
         },
         {
             value: '40',
-            label: '40 Mbps',
-            desc: 'Ultra quality',
+            label: t('40 Mbps'),
+            desc: t('Ultra quality'),
             icon: Flame,
             color: 'var(--vsc-purple)',
         },
@@ -166,24 +182,54 @@ export function SettingsPanel({
     const cursorOptions = [
         {
             value: 'crosshair' as const,
-            label: 'Crosshair',
-            desc: 'Precise targeting',
+            label: t('Crosshair'),
+            desc: t('Precise targeting'),
             icon: Crosshair,
             color: 'var(--vsc-blue)',
         },
         {
             value: 'default' as const,
-            label: 'Default',
-            desc: 'Normal pointer',
+            label: t('Default'),
+            desc: t('Normal pointer'),
             icon: MousePointer,
             color: 'var(--vsc-green)',
         },
     ];
 
+    const layoutOptions = [
+        {
+            value: 'auto' as const,
+            label: t('Auto'),
+            desc: t('Fit to panel'),
+            icon: LayoutGrid,
+            color: 'var(--vsc-purple)',
+        },
+        {
+            value: 'horizontal' as const,
+            label: t('Horizontal'),
+            desc: t('Side by side'),
+            icon: Columns2,
+            color: 'var(--vsc-blue)',
+        },
+        {
+            value: 'vertical' as const,
+            label: t('Vertical'),
+            desc: t('Stacked top and bottom'),
+            icon: Rows2,
+            color: 'var(--vsc-green)',
+        },
+    ] satisfies Array<{
+        value: GridLayout;
+        label: string;
+        desc: string;
+        icon: LucideIcon;
+        color: string;
+    }>;
+
     return (
         <div className="panel-overlay">
             <div className="panel-header">
-                <span className="panel-title">Settings</span>
+                <span className="panel-title">{t('Settings')}</span>
                 <button className="panel-close-btn" onClick={onClose}>
                     <X size={14} />
                 </button>
@@ -200,14 +246,15 @@ export function SettingsPanel({
                                 setShowQualityDropdown(!showQualityDropdown);
                                 setShowFPSDropdown(false);
                                 setShowBitrateDropdown(false);
+                                setShowLayoutDropdown(false);
                             }}
                         >
                             <div className="setting-info">
                                 <Monitor className="setting-icon" size={16} />
-                                <span className="setting-label">Quality (Max Size)</span>
+                                <span className="setting-label">{t('Quality (Max Size)')}</span>
                             </div>
                             <div className="setting-value">
-                                <span>{quality === '0' ? 'Default' : `${quality}p`}</span>
+                                <span>{quality === '0' ? t('Default') : `${quality}p`}</span>
                             </div>
                         </button>
 
@@ -243,7 +290,7 @@ export function SettingsPanel({
                                             onClick={handleQualitySave}
                                         >
                                             <Check size={8} />
-                                            Save
+                                            {t('Save')}
                                         </button>
                                     </div>
                                     <div
@@ -254,7 +301,7 @@ export function SettingsPanel({
                                             marginLeft: 40,
                                         }}
                                     >
-                                        Max resolution (0 = native resolution)
+                                        {t('Max resolution (0 = native resolution)')}
                                     </div>
                                 </div>
                             </div>
@@ -269,11 +316,12 @@ export function SettingsPanel({
                                 setShowFPSDropdown(!showFPSDropdown);
                                 setShowQualityDropdown(false);
                                 setShowBitrateDropdown(false);
+                                setShowLayoutDropdown(false);
                             }}
                         >
                             <div className="setting-info">
                                 <Gauge className="setting-icon" size={16} />
-                                <span className="setting-label">Frame Rate</span>
+                                <span className="setting-label">{t('Frame Rate')}</span>
                             </div>
                             <div className="setting-value">
                                 <span>{fpsOptions.find((f) => f.value === fps)?.label}</span>
@@ -322,14 +370,15 @@ export function SettingsPanel({
                                 setShowBitrateDropdown(!showBitrateDropdown);
                                 setShowQualityDropdown(false);
                                 setShowFPSDropdown(false);
+                                setShowLayoutDropdown(false);
                             }}
                         >
                             <div className="setting-info">
                                 <Minimize2 className="setting-icon" size={16} />
-                                <span className="setting-label">Bit Rate</span>
+                                <span className="setting-label">{t('Bit Rate')}</span>
                             </div>
                             <div className="setting-value">
-                                <span>{bitrate} Mbps</span>
+                                <span>{t('{0} Mbps', bitrate)}</span>
                             </div>
                         </button>
 
@@ -385,7 +434,7 @@ export function SettingsPanel({
                                         <input
                                             type="number"
                                             className="custom-input"
-                                            placeholder="Custom"
+                                            placeholder={t('Custom')}
                                             value={localBitrate}
                                             onChange={(e) => setLocalBitrate(e.target.value)}
                                             onKeyDown={(e) =>
@@ -398,7 +447,7 @@ export function SettingsPanel({
                                             onClick={handleBitrateSave}
                                         >
                                             <Check size={8} />
-                                            Save
+                                            {t('Save')}
                                         </button>
                                     </div>
                                     <div
@@ -409,7 +458,7 @@ export function SettingsPanel({
                                             marginLeft: 40,
                                         }}
                                     >
-                                        Enter value in Mbps
+                                        {t('Enter value in Mbps')}
                                     </div>
                                 </div>
                             </div>
@@ -425,6 +474,7 @@ export function SettingsPanel({
                                 setShowQualityDropdown(false);
                                 setShowFPSDropdown(false);
                                 setShowBitrateDropdown(false);
+                                setShowLayoutDropdown(false);
                             }}
                         >
                             <div className="setting-info">
@@ -433,7 +483,7 @@ export function SettingsPanel({
                                 ) : (
                                     <MousePointer className="setting-icon" size={16} />
                                 )}
-                                <span className="setting-label">Cursor Style</span>
+                                <span className="setting-label">{t('Cursor Style')}</span>
                             </div>
                             <div className="setting-value">
                                 <span>
@@ -479,6 +529,69 @@ export function SettingsPanel({
                         )}
                     </div>
 
+                    {/* Multi-display layout */}
+                    <div style={{ position: 'relative' }}>
+                        <button
+                            className="setting-item"
+                            onClick={() => {
+                                setShowLayoutDropdown(!showLayoutDropdown);
+                                setShowQualityDropdown(false);
+                                setShowFPSDropdown(false);
+                                setShowBitrateDropdown(false);
+                                setShowCursorDropdown(false);
+                            }}
+                        >
+                            <div className="setting-info">
+                                <LayoutGrid className="setting-icon" size={16} />
+                                <span className="setting-label">{t('Layout')}</span>
+                            </div>
+                            <div className="setting-value">
+                                <span>
+                                    {
+                                        layoutOptions.find((option) => option.value === gridLayout)
+                                            ?.label
+                                    }
+                                </span>
+                            </div>
+                        </button>
+
+                        {showLayoutDropdown && (
+                            <div className="dropdown-menu">
+                                {layoutOptions.map((opt) => (
+                                    <button
+                                        key={opt.value}
+                                        className="dropdown-item"
+                                        onClick={() => {
+                                            onGridLayoutChange?.(opt.value);
+                                            setShowLayoutDropdown(false);
+                                        }}
+                                    >
+                                        <div
+                                            className="dropdown-item-icon"
+                                            style={{
+                                                background: `${opt.color}33`,
+                                                color: opt.color,
+                                            }}
+                                        >
+                                            <opt.icon size={12} />
+                                        </div>
+                                        <div className="dropdown-item-info">
+                                            <div className="dropdown-item-label">{opt.label}</div>
+                                            <div className="dropdown-item-desc">{opt.desc}</div>
+                                        </div>
+                                        {gridLayout === opt.value && (
+                                            <Check
+                                                className="dropdown-item-check"
+                                                size={12}
+                                                style={{ color: opt.color }}
+                                            />
+                                        )}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+
                     {/* Toggle Options */}
                     <button
                         className="setting-item"
@@ -486,7 +599,7 @@ export function SettingsPanel({
                     >
                         <div className="setting-info">
                             <Hand className="setting-icon" size={16} />
-                            <span className="setting-label">Touch Input</span>
+                            <span className="setting-label">{t('Touch Input')}</span>
                         </div>
                         <div
                             className={`toggle-switch ${touchFeedback ? 'active' : ''}`}
@@ -501,11 +614,30 @@ export function SettingsPanel({
 
                     <button
                         className="setting-item"
+                        onClick={() => onRightClickBackChange?.(!rightClickBack)}
+                    >
+                        <div className="setting-info">
+                            <ChevronLeft className="setting-icon" size={16} />
+                            <span className="setting-label">{t('Right-click Back')}</span>
+                        </div>
+                        <div
+                            className={`toggle-switch ${rightClickBack ? 'active' : ''}`}
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                onRightClickBackChange?.(!rightClickBack);
+                            }}
+                        >
+                            <div className="toggle-knob" />
+                        </div>
+                    </button>
+
+                    <button
+                        className="setting-item"
                         onClick={() => onPersistentMirroringChange?.(!persistentMirroring)}
                     >
                         <div className="setting-info">
                             <Pin className="setting-icon" size={16} />
-                            <span className="setting-label">Persistent Mirroring</span>
+                            <span className="setting-label">{t('Persistent Mirroring')}</span>
                         </div>
                         <div
                             className={`toggle-switch ${persistentMirroring ? 'active' : ''}`}
@@ -521,7 +653,7 @@ export function SettingsPanel({
                     <button className="setting-item" onClick={() => setKeyMapping(!keyMapping)}>
                         <div className="setting-info">
                             <Keyboard className="setting-icon" size={16} />
-                            <span className="setting-label">Key Mapping</span>
+                            <span className="setting-label">{t('Key Mapping')}</span>
                         </div>
                         <div
                             className={`toggle-switch ${keyMapping ? 'active' : ''}`}
@@ -565,7 +697,7 @@ export function SettingsPanel({
                     >
                         <div className="setting-info">
                             <Smartphone className="setting-icon" size={16} />
-                            <span className="setting-label">Show Device Skin</span>
+                            <span className="setting-label">{t('Show Device Skin')}</span>
                         </div>
                         <div
                             className={`toggle-switch ${showDeviceSkin ? 'active' : ''}`}
@@ -586,7 +718,7 @@ export function SettingsPanel({
                     >
                         <div className="setting-info">
                             <Monitor className="setting-icon" size={16} />
-                            <span className="setting-label">Change Background Gradient</span>
+                            <span className="setting-label">{t('Change Background Gradient')}</span>
                         </div>
                         <ChevronDown
                             size={14}
@@ -627,7 +759,7 @@ export function SettingsPanel({
                                         marginBottom: '4px',
                                     }}
                                 >
-                                    Color 1
+                                    {t('Color 1')}
                                 </label>
                                 <div
                                     style={{
@@ -725,7 +857,7 @@ export function SettingsPanel({
                                         marginBottom: '4px',
                                     }}
                                 >
-                                    Color 2
+                                    {t('Color 2')}
                                 </label>
                                 <div
                                     style={{
@@ -818,7 +950,7 @@ export function SettingsPanel({
                     >
                         <div className="setting-info">
                             <Smartphone className="setting-icon" size={16} />
-                            <span className="setting-label">Change Device Skin Color</span>
+                            <span className="setting-label">{t('Change Device Skin Color')}</span>
                         </div>
                         <ChevronDown
                             size={14}
@@ -915,7 +1047,7 @@ export function SettingsPanel({
                                     color: 'var(--vsc-text-muted)',
                                 }}
                             >
-                                Second color is automatically generated (darker)
+                                {t('Second color is automatically generated (darker)')}
                             </div>
                         </div>
                     )}
@@ -942,7 +1074,7 @@ export function SettingsPanel({
                                 style={{ color: 'var(--vsc-red)' }}
                             />
                             <span className="setting-label" style={{ color: 'var(--vsc-red)' }}>
-                                Reset All Settings
+                                {t('Reset All Settings')}
                             </span>
                         </div>
                     </button>
@@ -1008,7 +1140,7 @@ export function SettingsPanel({
                                                 color: 'var(--vsc-text)',
                                             }}
                                         >
-                                            Reset All Settings?
+                                            {t('Reset All Settings?')}
                                         </div>
                                         <div
                                             style={{
@@ -1017,7 +1149,7 @@ export function SettingsPanel({
                                                 marginTop: '2px',
                                             }}
                                         >
-                                            This cannot be undone
+                                            {t('This cannot be undone')}
                                         </div>
                                     </div>
                                 </div>
@@ -1029,8 +1161,9 @@ export function SettingsPanel({
                                         lineHeight: '1.5',
                                     }}
                                 >
-                                    All your customizations will be lost, including gradient colors,
-                                    device skin settings, quality preferences, and cursor style.
+                                    {t(
+                                        'All your customizations will be lost, including gradient colors, device skin settings, quality preferences, and cursor style.'
+                                    )}
                                 </div>
                                 <div
                                     style={{
@@ -1052,7 +1185,7 @@ export function SettingsPanel({
                                             cursor: 'pointer',
                                         }}
                                     >
-                                        Cancel
+                                        {t('Cancel')}
                                     </button>
                                     <button
                                         className="btn"
@@ -1072,7 +1205,7 @@ export function SettingsPanel({
                                             fontWeight: 500,
                                         }}
                                     >
-                                        Reset Settings
+                                        {t('Reset Settings')}
                                     </button>
                                 </div>
                             </div>

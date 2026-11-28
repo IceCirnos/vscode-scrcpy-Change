@@ -204,12 +204,18 @@ export function useVirtualList({
         });
     }, [readViewport]);
 
+    const hasItems = count > 0;
+
     // clientHeight starts at 0, which would window down to a single row on the
-    // first paint. Read it before the browser paints instead.
+    // first paint. Read it when the list appears. Running this after EVERY render
+    // made scrollTop/clientHeight changes from row measurement re-enter React
+    // synchronously and hit React's nested-update limit (#185) on fast streams.
     useLayoutEffect(() => {
         readViewport();
-    });
+    }, [readViewport, hasItems]);
 
+    // The scroll container is conditionally rendered. Rebind when it appears or
+    // disappears so its observer does not go stale after filtering to zero rows.
     useEffect(() => {
         const element = scrollRef.current;
         if (!element || typeof ResizeObserver === 'undefined') {
@@ -218,7 +224,7 @@ export function useVirtualList({
         const observer = new ResizeObserver(() => readViewport());
         observer.observe(element);
         return () => observer.disconnect();
-    }, [readViewport]);
+    }, [readViewport, hasItems]);
 
     const layout = useMemo(() => {
         const heights = heightsRef.current;
@@ -272,8 +278,15 @@ export function useVirtualList({
 
     const scrollToBottom = useCallback(() => {
         const element = scrollRef.current;
-        if (element) {
-            element.scrollTop = element.scrollHeight;
+        if (!element) {
+            return;
+        }
+        // Assigning `scrollHeight` (instead of the scrollable maximum) makes the
+        // browser clamp the value on every call, which keeps firing scroll events
+        // while ResizeObserver remeasures rows. Skip writes when already pinned.
+        const target = Math.max(0, element.scrollHeight - element.clientHeight);
+        if (Math.abs(element.scrollTop - target) > 1) {
+            element.scrollTop = target;
         }
     }, []);
 

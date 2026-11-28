@@ -12,9 +12,12 @@ import {
     AndroidScreenPowerMode,
     ScrcpyCodecOptions,
     ScrcpyControlMessageWriter,
+    ScrcpyDisplay,
+    ScrcpyInstanceId,
     ScrcpyMediaStreamPacket,
 } from '@yume-chan/scrcpy';
 import { ReadableStream } from '@yume-chan/stream-extra';
+import { l10n } from 'vscode';
 import { AdbCommandRunner } from './AdbCommandRunner';
 import type { ScrcpyVideoPacket } from './VideoFrameForwarder';
 
@@ -27,11 +30,21 @@ import type { ScrcpyVideoPacket } from './VideoFrameForwarder';
  */
 export type ScrcpyConnectStage = 'pushing-server' | 'starting' | 'awaiting-video';
 
+/** A display reported by the scrcpy server's `--list-displays` mode. */
+export interface ScrcpyDisplayInfo {
+    id: number;
+    resolution?: string;
+}
+
 export interface ScrcpyServiceEvents {
     onVideoPacket: (packet: ScrcpyVideoPacket) => void;
     onError: (error: string) => void;
+    /** Fired once when the first display session comes up. */
     onConnected: () => void;
+    /** Fired once when the last display session goes away. */
     onDisconnected: () => void;
+    onDisplayConnected?: (displayId: number) => void;
+    onDisplayDisconnected?: (displayId: number) => void;
     /** Optional: consumers that don't render progress can omit it */
     onProgress?: (stage: ScrcpyConnectStage) => void;
 }
@@ -40,26 +53,33 @@ export interface ScrcpySettings {
     maxSize?: number;
     maxFps?: number;
     videoBitRate?: number;
+    /** Displays to mirror together. Defaults to the primary display (0). */
+    displayIds?: number[];
 }
 
+interface DisplaySession {
+    displayId: number;
+    client: AdbScrcpyClient<AdbScrcpyOptions3_3_3<true>>;
+    controller: ScrcpyControlMessageWriter | null;
+    abortController: AbortController | null;
+    ptsBase: number | null;
+    lastPts: number;
+}
+
+const SERVER_PATH = '/data/local/tmp/scrcpy-server.jar';
+
 export class ScrcpyService {
-    /** How long the video stream may go quiet before the watchdog reports a stall. */
+    /** How long a video stream may go quiet before the watchdog reports a stall. */
     private static readonly VIDEO_STALL_TIMEOUT_MS = 10000;
 
     private adbClient: AdbServerClient | null = null;
     private adb: Adb | null = null;
-    private scrcpyClient: AdbScrcpyClient<AdbScrcpyOptions3_3_3<true>> | null = null;
-    private controller: ScrcpyControlMessageWriter | null = null;
+    private readonly sessions = new Map<number, DisplaySession>();
     private isRunning = false;
     private events: ScrcpyServiceEvents;
     private currentDeviceId: string | null = null;
-    private videoWidth = 0;
-    private videoHeight = 0;
     private extensionPath: string;
     private settings: ScrcpySettings = {};
-    private streamAbortController: AbortController | null = null;
-    private ptsBase: number | null = null;
-    private lastPts = 0;
     /** Withdraws this session's device handle from AdbCommandRunner. */
     private unregisterSocket: (() => void) | null = null;
 
@@ -68,74 +88,138 @@ export class ScrcpyService {
         this.extensionPath = extensionPath;
     }
 
-    async start(deviceId?: string | null, settings?: ScrcpySettings): Promise<void> {
-        if (this.isRunning) {
-            this.events.onError('Scrcpy is already running');
-            return;
-        }
+    /**
+     * Enumerates the device's displays without keeping a mirror session alive.
+     * The scrcpy server supports this by starting in list-displays mode and
+     * exiting before it opens any video/control sockets.
+     */
+    async listDisplays(deviceId?: string | null): Promise<ScrcpyDisplayInfo[]> {
+        const connector = new AdbServerNodeTcpConnector({
+            host: '127.0.0.1',
+            port: 5037,
+        });
+        const server = new AdbServerClient(connector);
 
-        // Store settings for use in startScrcpy
-        this.settings = settings || {};
-
+        let adb: Adb | null = null;
         try {
-            // Step 1: Connect to ADB server
-            const connector = new AdbServerNodeTcpConnector({
-                host: '127.0.0.1',
-                port: 5037,
-            });
-            this.adbClient = new AdbServerClient(connector);
-
-            // Step 2: Get device list and select device
-            const devices = await this.adbClient.getDevices();
-
-            let selectedDevice = devices.find((d) => d.state === 'device');
+            const devices = await server.getDevices();
+            let selectedDevice = devices.find((device) => device.state === 'device');
             if (deviceId) {
-                selectedDevice = devices.find((d) => d.serial === deviceId && d.state === 'device');
+                selectedDevice = devices.find(
+                    (device) => device.serial === deviceId && device.state === 'device'
+                );
             }
 
             if (!selectedDevice) {
-                this.events.onError(
-                    'No Android device found. Ensure USB debugging is enabled in Developer Options and authorize the connection on your device.'
+                throw new Error(
+                    l10n.t(
+                        'No Android device found. Ensure USB debugging is enabled in Developer Options and authorize the connection on your device.'
+                    )
                 );
-                return;
             }
 
-            this.currentDeviceId = selectedDevice.serial;
+            adb = await server.createAdb(selectedDevice);
+            await this.pushServer(adb);
 
-            // Step 3: Create ADB connection to device
-            this.adb = await this.adbClient.createAdb(selectedDevice);
-
-            // This connection is authenticated, idle between video packets, and
-            // multiplexes streams - so every other service's one-shot commands can
-            // ride it instead of spawning their own adb client.
-            this.unregisterSocket = AdbCommandRunner.registerSocket(
-                selectedDevice.serial,
-                this.adb
+            // getDisplays mutates its options, so it must never receive one of
+            // the live session options.
+            const displays: ScrcpyDisplay[] = await AdbScrcpyClient.getDisplays(
+                adb,
+                SERVER_PATH,
+                this.createOptions(0)
             );
 
-            // Step 4: Push scrcpy server to device
-            this.events.onProgress?.('pushing-server');
-            await this.pushServer();
+            return displays.map((display) => ({
+                id: display.id,
+                resolution: display.resolution,
+            }));
+        } finally {
+            await adb?.close().catch(() => {
+                // The temporary connection is already gone; nothing to unwind.
+            });
+        }
+    }
 
-            // Set running flag BEFORE starting scrcpy so video stream loop works
+    async start(
+        deviceId?: string | null,
+        settings?: ScrcpySettings,
+        displayIds?: number[] | null
+    ): Promise<void> {
+        if (this.isRunning) {
+            this.events.onError(l10n.t('Scrcpy is already running'));
+            return;
+        }
+
+        this.settings = settings || {};
+
+        try {
+            await this.connect(deviceId);
+
+            // Set running before the first session starts so video readers can run.
             this.isRunning = true;
-
-            // Step 5: Start scrcpy
-            this.events.onProgress?.('starting');
-            await this.startScrcpy();
+            await this.setDisplays(this.settings.displayIds ?? displayIds);
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : String(error);
-            console.error('Failed to start scrcpy:', errorMessage);
-            this.events.onError(`Failed to start scrcpy: ${errorMessage}`);
+            console.error(l10n.t('Failed to start scrcpy: {0}', errorMessage));
+            this.events.onError(l10n.t('Failed to start scrcpy: {0}', errorMessage));
             this.stop();
         }
     }
 
-    private async pushServer(): Promise<void> {
-        if (!this.adb) {
-            throw new Error('ADB not connected');
+    /**
+     * Starts/stops individual display sessions without tearing down the shared
+     * ADB connection. Used when the user changes the display checkboxes while
+     * mirroring is already active.
+     */
+    async updateDisplays(displayIds?: number[] | null): Promise<void> {
+        if (!this.isRunning || !this.adb) {
+            return;
         }
 
+        try {
+            await this.setDisplays(displayIds);
+        } catch (error) {
+            const errorMessage = error instanceof Error ? error.message : String(error);
+            this.events.onError(l10n.t('Failed to update displays: {0}', errorMessage));
+        }
+    }
+
+    private async connect(deviceId?: string | null): Promise<void> {
+        const connector = new AdbServerNodeTcpConnector({
+            host: '127.0.0.1',
+            port: 5037,
+        });
+        this.adbClient = new AdbServerClient(connector);
+
+        const devices = await this.adbClient.getDevices();
+        let selectedDevice = devices.find((device) => device.state === 'device');
+        if (deviceId) {
+            selectedDevice = devices.find(
+                (device) => device.serial === deviceId && device.state === 'device'
+            );
+        }
+
+        if (!selectedDevice) {
+            throw new Error(
+                l10n.t(
+                    'No Android device found. Ensure USB debugging is enabled in Developer Options and authorize the connection on your device.'
+                )
+            );
+        }
+
+        this.currentDeviceId = selectedDevice.serial;
+        this.adb = await this.adbClient.createAdb(selectedDevice);
+
+        // This connection is authenticated, idle between video packets, and
+        // multiplexes streams - so every other service's one-shot commands can
+        // ride it instead of spawning their own adb client.
+        this.unregisterSocket = AdbCommandRunner.registerSocket(selectedDevice.serial, this.adb);
+
+        this.events.onProgress?.('pushing-server');
+        await this.pushServer(this.adb);
+    }
+
+    private async pushServer(adb: Adb): Promise<void> {
         // Read the server file from assets folder (cross-platform)
         const serverPath = path.join(this.extensionPath, 'assets', 'scrcpy-server');
         const serverBuffer = fs.readFileSync(serverPath);
@@ -148,28 +232,26 @@ export class ScrcpyService {
             },
         });
 
-        await AdbScrcpyClient.pushServer(this.adb, serverStream);
+        await AdbScrcpyClient.pushServer(adb, serverStream);
     }
 
-    private async startScrcpy(): Promise<void> {
-        if (!this.adb) {
-            throw new Error('ADB not connected');
-        }
-
-        // Use settings or defaults
+    private createOptions(displayId: number): AdbScrcpyOptions3_3_3<true> {
         const maxSize = this.settings.maxSize || 0;
         const maxFps = this.settings.maxFps || 60;
         const videoBitRate = this.settings.videoBitRate || 8_000_000;
 
-        // Create scrcpy options for version 3.3.3
-        const options = new AdbScrcpyOptions3_3_3({
+        return new AdbScrcpyOptions3_3_3({
             video: true,
             audio: false,
             control: true,
             cleanup: true,
-            maxSize: maxSize,
-            videoBitRate: videoBitRate,
-            maxFps: maxFps,
+            displayId,
+            // Each display is a separate server process. Without a unique scid
+            // they would all try to claim the same abstract socket name.
+            scid: ScrcpyInstanceId.random(),
+            maxSize,
+            videoBitRate,
+            maxFps,
             videoCodec: 'h264',
             tunnelForward: false,
             sendDeviceMeta: true,
@@ -181,89 +263,163 @@ export class ScrcpyService {
                 maxBframes: 0,
             }),
         });
+    }
 
-        // Start scrcpy client
-        this.scrcpyClient = await AdbScrcpyClient.start(
-            this.adb,
-            '/data/local/tmp/scrcpy-server.jar',
-            options
+    private normalizeDisplayIds(displayIds?: number[] | null): number[] {
+        const ids = (displayIds ?? [0]).filter(
+            (id): id is number => Number.isFinite(id) && Number.isInteger(id) && id >= 0
         );
+        const unique = Array.from(new Set(ids));
+        return unique.length > 0 ? unique : [0];
+    }
 
-        // Get controller for sending input
-        this.controller = this.scrcpyClient.controller ?? null;
-
-        // Handle video stream
-        if (this.scrcpyClient.videoStream) {
-            // The server is up; everything from here is waiting on the device
-            this.events.onProgress?.('awaiting-video');
-            const videoStream = await this.scrcpyClient.videoStream;
-
-            // Get initial video size
-            this.videoWidth = videoStream.width;
-            this.videoHeight = videoStream.height;
-
-            // Subscribe to size changes
-            videoStream.sizeChanged((size: { width: number; height: number }) => {
-                this.videoWidth = size.width;
-                this.videoHeight = size.height;
-            });
-
-            // Notify connected
-            this.events.onConnected();
-
-            // Process video packets
-            this.processVideoStream(videoStream.stream);
+    private async setDisplays(displayIds?: number[] | null): Promise<void> {
+        if (!this.isRunning || !this.adb) {
+            return;
         }
 
-        // Handle output messages
-        this.processOutputMessages();
+        const requested = this.normalizeDisplayIds(displayIds);
+        const hadSessions = this.sessions.size > 0;
 
-        // Handle client exit
-        this.scrcpyClient.exited
-            .then(() => {
-                if (this.isRunning) {
-                    this.events.onDisconnected();
-                    this.isRunning = false;
-                }
-            })
-            .catch((error) => {
-                console.error('Scrcpy client error:', error);
-            });
+        for (const displayId of Array.from(this.sessions.keys())) {
+            if (!requested.includes(displayId)) {
+                this.removeDisplay(displayId);
+                this.events.onDisplayDisconnected?.(displayId);
+            }
+        }
+
+        for (const displayId of requested) {
+            if (this.sessions.has(displayId)) {
+                continue;
+            }
+
+            try {
+                await this.startDisplay(displayId);
+                this.events.onDisplayConnected?.(displayId);
+            } catch (error) {
+                const errorMessage = error instanceof Error ? error.message : String(error);
+                this.events.onError(
+                    l10n.t('Failed to start display {0}: {1}', displayId, errorMessage)
+                );
+            }
+        }
+
+        // No sessions means nothing is rendering. In particular, a first start
+        // where every display failed must still tear down the ADB connection and
+        // emit `disconnected`, or the webview stays on "connecting" forever.
+        if (this.sessions.size === 0) {
+            this.finishStop();
+            return;
+        }
+
+        if (!hadSessions) {
+            this.events.onConnected();
+        }
+    }
+
+    private async startDisplay(displayId: number): Promise<void> {
+        if (!this.adb) {
+            throw new Error(l10n.t('ADB not connected'));
+        }
+
+        this.events.onProgress?.('starting');
+        const client = await AdbScrcpyClient.start(
+            this.adb,
+            SERVER_PATH,
+            this.createOptions(displayId)
+        );
+
+        const session: DisplaySession = {
+            displayId,
+            client,
+            controller: client.controller ?? null,
+            abortController: null,
+            ptsBase: null,
+            lastPts: 0,
+        };
+        this.sessions.set(displayId, session);
+
+        try {
+            if (client.videoStream) {
+                this.events.onProgress?.('awaiting-video');
+                const videoStream = await client.videoStream;
+
+                // Size changes are driven by the decoded frames in the webview,
+                // but consuming the callback keeps the stream metadata in sync.
+                videoStream.sizeChanged(() => {
+                    // No host-side rendering state to update.
+                });
+
+                void this.processVideoStream(session, videoStream.stream);
+            }
+
+            void this.processOutputMessages(session);
+
+            client.exited
+                .then(() => {
+                    if (this.sessions.get(displayId) === session) {
+                        this.sessions.delete(displayId);
+                        this.disposeSession(session);
+                        this.events.onDisplayDisconnected?.(displayId);
+                        if (this.sessions.size === 0) {
+                            this.finishStop();
+                        }
+                    }
+                })
+                .catch((error) => {
+                    console.error(l10n.t('Scrcpy client error:'), error);
+                });
+        } catch (error) {
+            if (this.sessions.get(displayId) === session) {
+                this.sessions.delete(displayId);
+                this.disposeSession(session);
+            }
+            throw error;
+        }
+    }
+
+    private removeDisplay(displayId: number): void {
+        const session = this.sessions.get(displayId);
+        if (!session) {
+            return;
+        }
+        this.sessions.delete(displayId);
+        this.disposeSession(session);
+    }
+
+    private disposeSession(session: DisplaySession): void {
+        session.abortController?.abort();
+        session.abortController = null;
+        session.controller?.close().catch(console.error);
+        session.client.close().catch(console.error);
     }
 
     private async processVideoStream(
+        session: DisplaySession,
         stream: ReadableStream<ScrcpyMediaStreamPacket>
     ): Promise<void> {
-        // Create abort controller for this stream session
-        this.streamAbortController = new AbortController();
-        const abortSignal = this.streamAbortController.signal;
-
-        this.ptsBase = null;
-        this.lastPts = 0;
+        const abortController = new AbortController();
+        session.abortController = abortController;
+        const abortSignal = abortController.signal;
 
         const reader = stream.getReader();
 
         // The stream is a native WHATWG ReadableStream, so cancel() settles any
         // in-flight read() with { done: true }. That ends the loop below without
-        // racing a timeout Promise against the read - which is what previously
-        // left an orphaned read pending, swallowing the next packet (a config or
-        // IDR loss froze the picture for a whole GOP).
+        // racing a timeout Promise against the read.
         const cancelRead = () => {
             reader.cancel().catch(() => {
                 // Already closed or errored; nothing to unwind.
             });
         };
 
-        // One timer for the whole session, rearmed with refresh() per packet
-        // instead of allocating a Promise + closure + timeout + listener pair
-        // every read. A gap is not an error: with the screen off scrcpy sends
-        // nothing for as long as the display stays static, so the watchdog only
-        // reports the stall and leaves the stream open to resume. setTimeout is
-        // one-shot, so this logs once per gap rather than every interval.
         const stallTimer = setTimeout(() => {
-            if (this.isRunning) {
+            if (this.sessions.get(session.displayId) === session) {
                 console.warn(
-                    `No video packets for ${ScrcpyService.VIDEO_STALL_TIMEOUT_MS}ms; stream idle`
+                    l10n.t(
+                        'No video packets for {0}ms; stream idle',
+                        ScrcpyService.VIDEO_STALL_TIMEOUT_MS
+                    )
                 );
             }
         }, ScrcpyService.VIDEO_STALL_TIMEOUT_MS);
@@ -275,7 +431,7 @@ export class ScrcpyService {
                 abortSignal.addEventListener('abort', cancelRead, { once: true });
             }
 
-            while (this.isRunning) {
+            while (this.sessions.get(session.displayId) === session) {
                 const { done, value } = await reader.read();
                 if (done || !value) {
                     break;
@@ -296,91 +452,102 @@ export class ScrcpyService {
                 data.set(value.data);
 
                 if (value.type === 'configuration') {
-                    this.events.onVideoPacket({ type: 'config', data });
+                    this.events.onVideoPacket({
+                        displayId: session.displayId,
+                        type: 'config',
+                        data,
+                    });
                     continue;
                 }
 
-                // The keyframe flag and pts travel with the packet: the forwarder
-                // needs the flag to know where a dropped stream may resume, and the
-                // webview needs the real timestamp instead of synthesizing one from
-                // arrival time.
                 this.events.onVideoPacket({
+                    displayId: session.displayId,
                     type: 'frame',
                     data,
                     keyframe: value.keyframe === true,
-                    pts: this.rebasePts(value.pts),
+                    pts: this.rebasePts(session, value.pts),
                 });
             }
         } catch (error) {
-            if (this.isRunning) {
-                console.error('Error processing video stream:', error);
+            if (this.sessions.get(session.displayId) === session) {
+                console.error(l10n.t('Error processing video stream:'), error);
             }
         } finally {
             clearTimeout(stallTimer);
             abortSignal.removeEventListener('abort', cancelRead);
 
-            // Release the reader lock
             try {
                 reader.releaseLock();
             } catch {
                 // Ignore if already released
             }
 
-            this.streamAbortController = null;
+            if (session.abortController === abortController) {
+                session.abortController = null;
+            }
         }
     }
 
     /**
-     * Device presentation timestamps, as plain microsecond numbers relative to the
-     * first frame of the session.
+     * Device presentation timestamps, as plain microsecond numbers relative to
+     * the first frame of the session.
      *
      * Two reasons not to forward the raw value: a bigint is not cloneable through
      * VS Code's postMessage path, and `resetVideo()` restarts the encoder, which can
      * restart its timestamps too. A backwards timestamp makes the decoder reject the
      * chunk, so the series is rebased on any jump and forced to keep increasing.
      */
-    private rebasePts(pts: bigint | undefined): number {
+    private rebasePts(session: DisplaySession, pts: bigint | undefined): number {
         if (pts === undefined) {
-            // No frame metadata; advance by a nominal frame so the series still moves.
-            this.lastPts += 1000;
-            return this.lastPts;
+            session.lastPts += 1000;
+            return session.lastPts;
         }
 
         const micros = Number(pts);
-        if (this.ptsBase === null || micros < this.ptsBase) {
-            this.ptsBase = micros - this.lastPts;
+        if (session.ptsBase === null || micros < session.ptsBase) {
+            session.ptsBase = micros - session.lastPts;
         }
 
-        const rebased = micros - this.ptsBase;
-        this.lastPts = rebased > this.lastPts ? rebased : this.lastPts + 1;
-        return this.lastPts;
+        const rebased = micros - session.ptsBase;
+        session.lastPts = rebased > session.lastPts ? rebased : session.lastPts + 1;
+        return session.lastPts;
     }
 
-    private async processOutputMessages(): Promise<void> {
-        if (!this.scrcpyClient) return;
-
+    private async processOutputMessages(session: DisplaySession): Promise<void> {
         try {
-            const reader = this.scrcpyClient.output.getReader();
-
+            const reader = session.client.output.getReader();
             while (true) {
-                const { done, value } = await reader.read();
+                const { done } = await reader.read();
                 if (done) break;
-                // Process output if needed
+                // Server log lines are intentionally ignored.
             }
         } catch (error) {
-            console.error('Error processing output:', error);
+            console.error(l10n.t('Error processing output:'), error);
         }
+    }
+
+    private getSession(displayId?: number | null): DisplaySession | null {
+        if (displayId !== undefined && displayId !== null) {
+            return this.sessions.get(displayId) ?? null;
+        }
+        return this.sessions.values().next().value ?? null;
+    }
+
+    private getController(displayId?: number | null): ScrcpyControlMessageWriter | null {
+        return this.getSession(displayId)?.controller ?? null;
     }
 
     sendTouchEvent(
+        displayId: number | undefined,
         action: string,
         x: number,
         y: number,
         videoWidth: number,
         videoHeight: number
     ): void {
-        if (!this.controller) {
-            console.warn('Controller not connected');
+        const controller = this.getController(displayId);
+        if (!controller) {
+            console.warn(l10n.t('Controller not connected'));
             return;
         }
 
@@ -406,14 +573,14 @@ export class ScrcpyService {
                     buttons = AndroidMotionEventButton.None;
                     break;
                 default:
-                    console.warn('Unknown touch action:', action);
+                    console.warn(l10n.t('Unknown touch action:'), action);
                     return;
             }
 
             // These writers are async, so the enclosing try/catch only ever sees a
             // synchronous throw. A disconnect mid-gesture rejects instead, which
             // without this handler is an unhandled rejection.
-            this.controller
+            controller
                 .injectTouch({
                     action: androidAction,
                     pointerId: BigInt(0),
@@ -425,15 +592,21 @@ export class ScrcpyService {
                     actionButton: buttons,
                     buttons: buttons,
                 })
-                .catch((error) => console.error('Error sending touch event:', error));
+                .catch((error) => console.error(l10n.t('Error sending touch event:'), error));
         } catch (error) {
-            console.error('Error sending touch event:', error);
+            console.error(l10n.t('Error sending touch event:'), error);
         }
     }
 
-    sendKeyEvent(action: string, keyCode: number, metaState: number): void {
-        if (!this.controller) {
-            console.warn('Controller not connected');
+    sendKeyEvent(
+        displayId: number | undefined,
+        action: string,
+        keyCode: number,
+        metaState: number
+    ): void {
+        const controller = this.getController(displayId);
+        if (!controller) {
+            console.warn(l10n.t('Controller not connected'));
             return;
         }
 
@@ -448,41 +621,43 @@ export class ScrcpyService {
                     androidAction = AndroidKeyEventAction.Up;
                     break;
                 default:
-                    console.warn('Unknown key action:', action);
+                    console.warn(l10n.t('Unknown key action:'), action);
                     return;
             }
 
-            this.controller
+            controller
                 .injectKeyCode({
                     action: androidAction,
                     keyCode: keyCode as AndroidKeyCode,
                     repeat: 0,
                     metaState: metaState as AndroidKeyEventMeta,
                 })
-                .catch((error) => console.error('Error sending key event:', error));
+                .catch((error) => console.error(l10n.t('Error sending key event:'), error));
         } catch (error) {
-            console.error('Error sending key event:', error);
+            console.error(l10n.t('Error sending key event:'), error);
         }
     }
 
-    setScreenPowerMode(mode: 0 | 2): void {
-        if (!this.controller) {
-            console.warn('Controller not connected');
+    setScreenPowerMode(displayId: number | undefined, mode: 0 | 2): void {
+        const controller = this.getController(displayId);
+        if (!controller) {
+            console.warn(l10n.t('Controller not connected'));
             return;
         }
 
         try {
             const powerMode =
                 mode === 0 ? AndroidScreenPowerMode.Off : AndroidScreenPowerMode.Normal;
-            this.controller
+            controller
                 .setScreenPowerMode(powerMode)
-                .catch((error) => console.error('Error setting screen power mode:', error));
+                .catch((error) => console.error(l10n.t('Error setting screen power mode:'), error));
         } catch (error) {
-            console.error('Error setting screen power mode:', error);
+            console.error(l10n.t('Error setting screen power mode:'), error);
         }
     }
 
     sendScroll(
+        displayId: number | undefined,
         x: number,
         y: number,
         deltaX: number,
@@ -490,13 +665,14 @@ export class ScrcpyService {
         videoWidth: number,
         videoHeight: number
     ): void {
-        if (!this.controller) {
-            console.warn('Controller not connected');
+        const controller = this.getController(displayId);
+        if (!controller) {
+            console.warn(l10n.t('Controller not connected'));
             return;
         }
 
         if (videoWidth <= 0 || videoHeight <= 0) {
-            console.warn('Invalid video size for scroll');
+            console.warn(l10n.t('Invalid video size for scroll'));
             return;
         }
 
@@ -507,7 +683,7 @@ export class ScrcpyService {
             const scrollX = Math.max(-1, Math.min(1, -deltaX / 120));
             const scrollY = Math.max(-1, Math.min(1, -deltaY / 120));
 
-            this.controller
+            controller
                 .injectScroll({
                     pointerX: Math.round(x),
                     pointerY: Math.round(y),
@@ -517,51 +693,42 @@ export class ScrcpyService {
                     scrollY: scrollY,
                     buttons: 0,
                 })
-                .catch((error) => console.error('Error sending scroll event:', error));
+                .catch((error) => console.error(l10n.t('Error sending scroll event:'), error));
         } catch (error) {
-            console.error('Error sending scroll event:', error);
+            console.error(l10n.t('Error sending scroll event:'), error);
         }
     }
 
     /**
-     * Asks the device to emit a keyframe immediately instead of waiting for the
-     * next scheduled one. Used to resync the webview decoder after a gap in the
-     * forwarded video stream.
+     * Asks a display's device to emit a keyframe immediately instead of waiting
+     * for the next scheduled one. Used to resync a webview decoder after a gap.
      */
-    requestKeyFrame(): void {
-        if (!this.controller) {
-            console.warn('Controller not connected');
+    requestKeyFrame(displayId?: number | null): void {
+        const controller = this.getController(displayId);
+        if (!controller) {
+            console.warn(l10n.t('Controller not connected'));
             return;
         }
 
         try {
-            this.controller.resetVideo().catch(console.error);
+            controller.resetVideo().catch(console.error);
         } catch (error) {
-            console.error('Error requesting key frame:', error);
+            console.error(l10n.t('Error requesting key frame:'), error);
         }
     }
 
     stop(): void {
+        const wasActive = this.isRunning || this.sessions.size > 0;
+
+        for (const displayId of Array.from(this.sessions.keys())) {
+            this.removeDisplay(displayId);
+        }
+        this.finishStop(wasActive);
+    }
+
+    private finishStop(emitDisconnected = true): void {
         this.isRunning = false;
         this.currentDeviceId = null;
-        this.ptsBase = null;
-        this.lastPts = 0;
-
-        // Abort any pending stream reads
-        if (this.streamAbortController) {
-            this.streamAbortController.abort();
-            this.streamAbortController = null;
-        }
-
-        if (this.controller) {
-            this.controller.close().catch(console.error);
-            this.controller = null;
-        }
-
-        if (this.scrcpyClient) {
-            this.scrcpyClient.close().catch(console.error);
-            this.scrcpyClient = null;
-        }
 
         // Before dropping the handle: a command routed to a dead socket cannot fall
         // back, since it may already have run.
@@ -571,7 +738,9 @@ export class ScrcpyService {
         this.adb = null;
         this.adbClient = null;
 
-        this.events.onDisconnected();
+        if (emitDisconnected) {
+            this.events.onDisconnected();
+        }
     }
 
     isActive(): boolean {
@@ -582,9 +751,13 @@ export class ScrcpyService {
         return this.currentDeviceId;
     }
 
+    getActiveDisplayIds(): number[] {
+        return Array.from(this.sessions.keys());
+    }
+
     async captureScreenshot(): Promise<Buffer> {
         if (!this.adb || !this.isRunning) {
-            throw new Error('No connected device available for screenshot');
+            throw new Error(l10n.t('No connected device available for screenshot'));
         }
 
         // Use @yume-chan/adb subprocess to capture screenshot (cross-platform)
@@ -592,47 +765,49 @@ export class ScrcpyService {
         return Buffer.from(result);
     }
 
-    async launchApp(packageName: string): Promise<void> {
-        if (!this.controller) {
-            throw new Error('Controller not connected');
+    async launchApp(packageName: string, displayId?: number | null): Promise<void> {
+        const controller = this.getController(displayId);
+        if (!controller) {
+            throw new Error(l10n.t('Controller not connected'));
         }
 
         try {
-            await this.controller.startApp(packageName);
+            await controller.startApp(packageName);
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : String(error);
-            throw new Error(`Failed to launch app ${packageName}: ${errorMessage}`);
+            throw new Error(l10n.t('Failed to launch app {0}: {1}', packageName, errorMessage));
         }
     }
 
-    async pasteText(text: string): Promise<void> {
-        if (!this.controller) {
-            console.error('[ScrcpyService] pasteText failed - no controller');
-            throw new Error('Controller not connected');
+    async pasteText(text: string, displayId?: number | null): Promise<void> {
+        const controller = this.getController(displayId);
+        if (!controller) {
+            console.error(l10n.t('[ScrcpyService] pasteText failed - no controller'));
+            throw new Error(l10n.t('Controller not connected'));
         }
 
         if (!text || text.length === 0) {
-            console.log('[ScrcpyService] pasteText aborted - empty text');
+            console.log(l10n.t('[ScrcpyService] pasteText aborted - empty text'));
             return;
         }
 
         try {
-            console.log('[ScrcpyService] Calling controller.setClipboard...', {
+            console.log(l10n.t('[ScrcpyService] Calling controller.setClipboard...'), {
                 content: text.substring(0, 50),
                 sequence: '0n',
                 paste: true,
             });
             // Use setClipboard with paste=true to set device clipboard and auto-paste
             // sequence=0n means don't wait for acknowledgment
-            await this.controller.setClipboard({
+            await controller.setClipboard({
                 content: text,
                 sequence: 0n,
                 paste: true,
             });
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : String(error);
-            console.error('[ScrcpyService] setClipboard failed:', errorMessage);
-            throw new Error(`Failed to paste text: ${errorMessage}`);
+            console.error(l10n.t('[ScrcpyService] setClipboard failed:'), errorMessage);
+            throw new Error(l10n.t('Failed to paste text: {0}', errorMessage));
         }
     }
 }

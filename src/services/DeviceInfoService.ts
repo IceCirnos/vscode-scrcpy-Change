@@ -1,3 +1,4 @@
+import { l10n } from 'vscode';
 import { AdbCommandRunner } from './AdbCommandRunner';
 
 export interface DeviceInfo {
@@ -171,7 +172,7 @@ export class DeviceInfoService {
             this.events.onDeviceInfo(deviceInfo);
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : String(error);
-            this.events.onError(`Failed to fetch device info: ${errorMessage}`);
+            this.events.onError(l10n.t('Failed to fetch device info: {0}', errorMessage));
         }
     }
 
@@ -193,7 +194,7 @@ export class DeviceInfoService {
     private runShellCommand(command: string[], timeoutMs: number): Promise<string> {
         const deviceId = this.deviceId;
         if (!deviceId) {
-            return Promise.reject(new Error('No device selected'));
+            return Promise.reject(new Error(l10n.t('No device selected')));
         }
         return AdbCommandRunner.shell(deviceId, command, timeoutMs);
     }
@@ -227,7 +228,7 @@ export class DeviceInfoService {
 
             return { level, isCharging, temperature };
         } catch (error) {
-            console.warn('Failed to get battery info:', error);
+            console.warn(l10n.t('Failed to get battery info:'), error);
             return { level: 0, isCharging: false };
         }
     }
@@ -251,8 +252,12 @@ export class DeviceInfoService {
                 return info;
             })
             .catch((error) => {
-                console.warn('Failed to get static device info:', error);
-                return { model: 'Unknown Device', androidVersion: 'Unknown', sdkVersion: 0 };
+                console.warn(l10n.t('Failed to get static device info:'), error);
+                return {
+                    model: l10n.t('Unknown Device'),
+                    androidVersion: l10n.t('Unknown'),
+                    sdkVersion: 0,
+                };
             })
             .finally(() => {
                 if (this.staticInfoInFlight === fetch) {
@@ -276,8 +281,8 @@ export class DeviceInfoService {
         const sdkVersion = parseInt(sdk, 10);
 
         return {
-            model: model || 'Unknown Device',
-            androidVersion: release || 'Unknown',
+            model: model || l10n.t('Unknown Device'),
+            androidVersion: release || l10n.t('Unknown'),
             sdkVersion: isNaN(sdkVersion) ? 0 : sdkVersion,
         };
     }
@@ -336,7 +341,7 @@ export class DeviceInfoService {
 
             return { connected, type, signalStrength };
         } catch (error) {
-            console.warn('Failed to get network info:', error);
+            console.warn(l10n.t('Failed to get network info:'), error);
             return { connected: false, type: 'none' };
         }
     }
@@ -364,7 +369,7 @@ export class DeviceInfoService {
 
             return { total: 0, used: 0, available: 0 };
         } catch (error) {
-            console.warn('Failed to get storage info:', error);
+            console.warn(l10n.t('Failed to get storage info:'), error);
             return { total: 0, used: 0, available: 0 };
         }
     }

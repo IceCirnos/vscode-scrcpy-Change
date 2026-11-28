@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { l10n } from 'vscode';
 import { spawn, ChildProcess } from 'child_process';
 import { AdbPathResolver } from './AdbPathResolver';
 
@@ -145,7 +146,9 @@ export class AdbLogcatService {
             for (const line of lines) {
                 const trimmedLine = line.trim();
                 if (trimmedLine) {
-                    this.processLogLine(trimmedLine);
+                    // Parse the trimmed form, but keep the original spacing in
+                    // `raw` so the UI's raw view really is the adb output line.
+                    this.processLogLine(trimmedLine, line.replace(/\r$/, ''));
                 }
             }
         });
@@ -232,7 +235,7 @@ export class AdbLogcatService {
                 if (code === 0) {
                     resolve();
                 } else {
-                    reject(new Error(`Failed to clear logs, exit code: ${code}`));
+                    reject(new Error(l10n.t('Failed to clear logs, exit code: {0}', code ?? -1)));
                 }
             });
 
@@ -393,8 +396,8 @@ export class AdbLogcatService {
         });
     }
 
-    private processLogLine(line: string): void {
-        const entry = this.parseLogLine(line);
+    private processLogLine(line: string, rawLine = line): void {
+        const entry = this.parseLogLine(line, rawLine);
         if (!entry) {
             return;
         }
@@ -416,9 +419,9 @@ export class AdbLogcatService {
 
         if (this.isCrashStart(entry)) {
             this.isCollectingCrash = true;
-            this.currentCrashBuffer = [line];
+            this.currentCrashBuffer = [rawLine];
         } else if (this.isCollectingCrash) {
-            this.currentCrashBuffer.push(line);
+            this.currentCrashBuffer.push(rawLine);
             // isCrashEnd can never fire if the stream stays inside AndroidRuntime,
             // so bound the buffer instead of letting it grow for the whole session.
             if (
@@ -528,7 +531,7 @@ export class AdbLogcatService {
      * Parse logcat line to structured entry.
      * threadtime: "MM-DD HH:MM:SS.mmm  PID  TID LEVEL TAG: MESSAGE"
      */
-    private parseLogLine(line: string): LogcatEntry | null {
+    private parseLogLine(line: string, rawLine = line): LogcatEntry | null {
         // Threadtime format: MM-DD HH:MM:SS.mmm  PID  TID LEVEL TAG: MESSAGE
         // Allow flexible whitespace between fields
         const regex =
@@ -557,7 +560,7 @@ export class AdbLogcatService {
                 pid: parseInt(pidStr, 10),
                 tid: parseInt(tidStr, 10),
                 message,
-                raw: line,
+                raw: rawLine,
             };
         }
 
@@ -582,7 +585,7 @@ export class AdbLogcatService {
 
             // Try to split tag and message on first colon, or use whole thing as message
             const colonIdx = rest.indexOf(':');
-            let tag = 'Unknown';
+            let tag = l10n.t('Unknown');
             let message = rest;
             if (colonIdx > 0 && colonIdx < 40) {
                 tag = rest.substring(0, colonIdx).trim();
@@ -597,7 +600,7 @@ export class AdbLogcatService {
                 pid: parseInt(pidStr, 10),
                 tid: parseInt(tidStr, 10),
                 message,
-                raw: line,
+                raw: rawLine,
             };
         }
 
@@ -612,7 +615,7 @@ export class AdbLogcatService {
                 pid: 0,
                 tid: 0,
                 message: line,
-                raw: line,
+                raw: rawLine,
             };
         }
 
@@ -646,7 +649,7 @@ export class AdbLogcatService {
         const firstEntry = this.parseLogLine(firstLine);
         if (!firstEntry) return;
 
-        let exceptionType = 'Unknown Exception';
+        let exceptionType = l10n.t('Unknown Exception');
         let exceptionMessage = '';
         const stackTrace: string[] = [];
 
@@ -668,7 +671,7 @@ export class AdbLogcatService {
         const crash: CrashLog = {
             id: `crash-${++this.crashIdCounter}`,
             timestamp: firstEntry.timestamp,
-            packageName: this.targetPackage || 'Unknown',
+            packageName: this.targetPackage || l10n.t('Unknown'),
             pid: firstEntry.pid,
             exceptionType,
             exceptionMessage,

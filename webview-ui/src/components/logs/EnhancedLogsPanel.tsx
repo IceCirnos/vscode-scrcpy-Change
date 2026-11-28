@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import {
     ArrowDown,
     ChevronDown,
+    Code,
     FileText,
     Package,
     Pause,
@@ -12,26 +13,25 @@ import {
     X,
 } from 'lucide-react';
 import type { AppProcess, LogcatEntry, LogcatLevel } from '../../types';
-import { useVirtualList } from '../../hooks';
+import {
+    useFilteredLogBuffer,
+    useVirtualList,
+    ALL_LOG_LEVELS,
+    type LogcatFilterState,
+} from '../../hooks';
+import { t } from '../../i18n';
 import { EnhancedLogEntryRow } from './EnhancedLogEntryRow';
 
-type LogFilters = {
-    levels: Set<LogcatLevel>;
-    searchQuery: string;
-    useRegex: boolean;
-    caseSensitive: boolean;
-};
+type LogFilters = LogcatFilterState;
 
 const LOG_LEVEL_INFO: Record<LogcatLevel, { label: string; color: string; priority: number }> = {
-    V: { label: 'Verbose', color: '#8b949e', priority: 0 },
-    D: { label: 'Debug', color: '#58a6ff', priority: 1 },
-    I: { label: 'Info', color: '#3fb950', priority: 2 },
-    W: { label: 'Warn', color: '#d29922', priority: 3 },
-    E: { label: 'Error', color: '#f85149', priority: 4 },
-    F: { label: 'Fatal', color: '#ff6b6b', priority: 5 },
+    V: { label: t('Verbose'), color: '#8b949e', priority: 0 },
+    D: { label: t('Debug'), color: '#58a6ff', priority: 1 },
+    I: { label: t('Info'), color: '#3fb950', priority: 2 },
+    W: { label: t('Warn'), color: '#d29922', priority: 3 },
+    E: { label: t('Error'), color: '#f85149', priority: 4 },
+    F: { label: t('Fatal'), color: '#ff6b6b', priority: 5 },
 };
-
-const ALL_LEVELS: LogcatLevel[] = ['V', 'D', 'I', 'W', 'E', 'F'];
 
 const DEFAULT_LEVELS: LogcatLevel[] = ['D', 'I', 'W', 'E', 'F']; // all except verbose
 
@@ -43,6 +43,10 @@ const ESTIMATED_ROW_HEIGHT = 56;
 
 export interface EnhancedLogsPanelProps {
     logs: LogcatEntry[];
+    /** Entries received since the last clear, independent of the rolling UI pool. */
+    totalCount: number;
+    /** Per-level totals, counted on arrival rather than derived from `logs`. */
+    levelCounts: Record<LogcatLevel, number>;
     apps: AppProcess[];
     packages: string[];
     isStreaming: boolean;
@@ -56,6 +60,8 @@ export interface EnhancedLogsPanelProps {
 
 export function EnhancedLogsPanel({
     logs,
+    totalCount,
+    levelCounts,
     apps,
     packages,
     isStreaming,
@@ -81,6 +87,7 @@ export function EnhancedLogsPanel({
     const [showAppDropdown, setShowAppDropdown] = useState(false);
     const [appSearchQuery, setAppSearchQuery] = useState('');
     const [autoScroll, setAutoScroll] = useState(true);
+    const [showRaw, setShowRaw] = useState(false);
     const [dropdownPosition, setDropdownPosition] = useState({ top: 0, left: 0 });
 
     // Refs
@@ -137,46 +144,21 @@ export function EnhancedLogsPanel({
         };
     }, [showAppDropdown, updateDropdownPosition]);
 
-    const filteredLogs = useMemo(() => {
-        const q = filters.searchQuery.trim();
-        const useQuery = q.length > 0;
-        const normalizedQuery = filters.caseSensitive ? q : q.toLowerCase();
-        const levels = filters.levels;
+    // Filtered hits live in their own capped buffer. A high-volume stream can no
+    // longer push the user's matches out of the view just because they are old.
+    const {
+        visibleLogs: filteredLogs,
+        matchCount,
+        isActive: isFilterActive,
+    } = useFilteredLogBuffer(logs, filters);
 
-        let regex: RegExp | null = null;
-        if (useQuery && filters.useRegex) {
-            try {
-                regex = new RegExp(q, filters.caseSensitive ? 'g' : 'gi');
-            } catch {
-                regex = null;
-            }
+    // Reading a search result should not be yanked away by new rows arriving.
+    // The user can re-enable auto-scroll from the status bar when done.
+    useEffect(() => {
+        if (filters.searchQuery.trim()) {
+            setAutoScroll(false);
         }
-
-        return logs.filter((log) => {
-            if (!levels.has(log.level)) return false;
-            if (!useQuery) return true;
-
-            if (regex) {
-                // Reset lastIndex for safety across entries
-                regex.lastIndex = 0;
-                if (!regex.test(log.message)) {
-                    regex.lastIndex = 0;
-                    if (!regex.test(log.tag)) return false;
-                }
-                return true;
-            }
-
-            const msg = filters.caseSensitive ? log.message : log.message.toLowerCase();
-            const tag = filters.caseSensitive ? log.tag : log.tag.toLowerCase();
-            return msg.includes(normalizedQuery) || tag.includes(normalizedQuery);
-        });
-    }, [logs, filters]);
-
-    const levelCounts = useMemo(() => {
-        const counts: Record<LogcatLevel, number> = { V: 0, D: 0, I: 0, W: 0, E: 0, F: 0 };
-        for (const log of logs) counts[log.level] = (counts[log.level] ?? 0) + 1;
-        return counts;
-    }, [logs]);
+    }, [filters.searchQuery]);
 
     // One object shared by every row, so `memo` on the row actually holds.
     const highlight = useMemo(
@@ -203,21 +185,25 @@ export function EnhancedLogsPanel({
     });
 
     const handleScroll = useCallback(() => {
+        // Auto-scroll is a user choice: only the status-bar button changes it.
+        // Deriving it from scroll position made fast log bursts (and row
+        // remeasurement) silently switch it off.
         onVirtualScroll();
+    }, [onVirtualScroll]);
 
-        const element = scrollRef.current;
-        if (!element) return;
-        const { scrollTop, scrollHeight, clientHeight } = element;
-        setAutoScroll(scrollHeight - scrollTop - clientHeight < 50);
-    }, [onVirtualScroll, scrollRef]);
+    const lastVisibleId = filteredLogs.length > 0 ? filteredLogs[filteredLogs.length - 1].id : '';
 
-    // Re-pin after every render, not just on append: rows entering the window get
-    // measured afterwards, which changes the total height under us.
+    // Re-pin when the tail changes, auto-scroll is toggled, or row layout changes
+    // (the Raw switch). Doing it on every render created a scroll/measure feedback
+    // loop: scrollToBottom fired a scroll event, the viewport update re-rendered,
+    // and the effect scrolled again while ResizeObserver was still measuring.
     useLayoutEffect(() => {
-        if (autoScroll) {
-            scrollToBottom();
+        if (!autoScroll) {
+            return;
         }
-    });
+        const frame = requestAnimationFrame(scrollToBottom);
+        return () => cancelAnimationFrame(frame);
+    }, [autoScroll, lastVisibleId, showRaw, scrollToBottom]);
 
     const toggleLevel = useCallback((level: LogcatLevel) => {
         setFilters((prev) => {
@@ -282,6 +268,11 @@ export function EnhancedLogsPanel({
 
         for (let index = virtualWindow.startIndex; index < virtualWindow.endIndex; index++) {
             const log = filteredLogs[index];
+            // The viewport/measurement state can lag one render behind a filter
+            // change or a clear. Never let a stale index crash the whole tree.
+            if (!log) {
+                continue;
+            }
             const nextLog = filteredLogs[index + 1];
             const isGroupEnd = !!(log.groupId && (!nextLog || nextLog.groupId !== log.groupId));
 
@@ -290,6 +281,7 @@ export function EnhancedLogsPanel({
                     key={log.id}
                     entry={log}
                     highlight={highlight}
+                    showRaw={showRaw}
                     isNew={index === lastIndex}
                     isGroupEnd={isGroupEnd}
                     rowRef={measureRef(log.id)}
@@ -298,7 +290,7 @@ export function EnhancedLogsPanel({
         }
 
         return rows;
-    }, [filteredLogs, virtualWindow, highlight, measureRef]);
+    }, [filteredLogs, virtualWindow, highlight, showRaw, measureRef]);
 
     // apps is currently unused in this phase, but kept for future improvements (running app selector, etc.)
     void apps;
@@ -316,7 +308,7 @@ export function EnhancedLogsPanel({
                                 if (!showAppDropdown) onRefreshApps();
                             }}
                             type="button"
-                            title="Filter by app package"
+                            title={t('Filter by app package')}
                         >
                             <div
                                 style={{
@@ -328,7 +320,7 @@ export function EnhancedLogsPanel({
                             >
                                 <Package size={14} />
                                 <span className="enhanced-logs-app-selector-label">
-                                    {selectedApp || 'All Apps'}
+                                    {selectedApp || t('All Apps')}
                                 </span>
                             </div>
                             <ChevronDown size={14} />
@@ -347,7 +339,7 @@ export function EnhancedLogsPanel({
                                     <div className="enhanced-logs-app-selector-search">
                                         <input
                                             type="text"
-                                            placeholder="Search packages…"
+                                            placeholder={t('Search packages…')}
                                             value={appSearchQuery}
                                             onChange={(e) => setAppSearchQuery(e.target.value)}
                                             autoFocus
@@ -366,7 +358,7 @@ export function EnhancedLogsPanel({
                                             type="button"
                                         >
                                             <Package size={14} />
-                                            <span>All Apps</span>
+                                            <span>{t('All Apps')}</span>
                                         </button>
 
                                         {filteredApps.map((pkg) => (
@@ -404,7 +396,7 @@ export function EnhancedLogsPanel({
                     <div style={{ width: 1, height: 24, backgroundColor: 'var(--vsc-border)' }} />
 
                     <div className="enhanced-logs-level-filters">
-                        {ALL_LEVELS.map((level) => (
+                        {ALL_LOG_LEVELS.map((level) => (
                             <button
                                 key={level}
                                 className={`enhanced-logs-level-btn ${
@@ -412,7 +404,7 @@ export function EnhancedLogsPanel({
                                 }`}
                                 data-level={level}
                                 onClick={() => toggleLevel(level)}
-                                title={`Toggle ${LOG_LEVEL_INFO[level].label} logs`}
+                                title={t('Toggle {0} logs', LOG_LEVEL_INFO[level].label)}
                                 type="button"
                             >
                                 <span className="enhanced-logs-level-label">
@@ -432,7 +424,7 @@ export function EnhancedLogsPanel({
                         <input
                             type="text"
                             className="enhanced-logs-search-input"
-                            placeholder="Filter logs…"
+                            placeholder={t('Filter logs…')}
                             value={searchInput}
                             onChange={(e) => setSearchInput(e.target.value)}
                         />
@@ -441,7 +433,7 @@ export function EnhancedLogsPanel({
                                 className="enhanced-logs-search-option"
                                 onClick={() => setSearchInput('')}
                                 type="button"
-                                title="Clear search"
+                                title={t('Clear search')}
                             >
                                 <X size={12} />
                             </button>
@@ -453,7 +445,7 @@ export function EnhancedLogsPanel({
                                     setFilters((prev) => ({ ...prev, useRegex: !prev.useRegex }))
                                 }
                                 type="button"
-                                title="Use regular expression"
+                                title={t('Use regular expression')}
                             >
                                 .*
                             </button>
@@ -468,7 +460,7 @@ export function EnhancedLogsPanel({
                                     }))
                                 }
                                 type="button"
-                                title="Case sensitive"
+                                title={t('Case sensitive')}
                             >
                                 Aa
                             </button>
@@ -483,7 +475,7 @@ export function EnhancedLogsPanel({
                             onClick={setErrorsOnly}
                             type="button"
                         >
-                            Errors Only
+                            {t('Errors Only')}
                         </button>
                         <button
                             className={`enhanced-logs-quick-filter-btn ${
@@ -492,14 +484,25 @@ export function EnhancedLogsPanel({
                             onClick={setWarningsAndAbove}
                             type="button"
                         >
-                            Warnings+
+                            {t('Warnings+')}
+                        </button>
+                        <button
+                            className={`enhanced-logs-quick-filter-btn ${showRaw ? 'active' : ''}`}
+                            onClick={() => setShowRaw((value) => !value)}
+                            title={
+                                showRaw ? t('Show formatted log lines') : t('Show raw log lines')
+                            }
+                            type="button"
+                        >
+                            <Code size={12} />
+                            {t('Raw')}
                         </button>
                         <button
                             className="enhanced-logs-quick-filter-btn"
                             onClick={clearFilters}
                             type="button"
                         >
-                            Clear Filters
+                            {t('Clear Filters')}
                         </button>
                     </div>
                 </div>
@@ -509,19 +512,19 @@ export function EnhancedLogsPanel({
                 {logs.length === 0 ? (
                     <div className="enhanced-logs-empty">
                         <FileText size={56} />
-                        <div className="enhanced-logs-empty-title">No logs yet</div>
+                        <div className="enhanced-logs-empty-title">{t('No logs yet')}</div>
                         <div className="enhanced-logs-empty-subtitle">
                             {isStreaming
-                                ? 'Waiting for log entries…'
-                                : 'Click Start to stream logcat'}
+                                ? t('Waiting for log entries…')
+                                : t('Click Start to stream logcat')}
                         </div>
                     </div>
                 ) : filteredLogs.length === 0 ? (
                     <div className="enhanced-logs-empty">
                         <Search size={56} />
-                        <div className="enhanced-logs-empty-title">No matching logs</div>
+                        <div className="enhanced-logs-empty-title">{t('No matching logs')}</div>
                         <div className="enhanced-logs-empty-subtitle">
-                            Try adjusting your filters
+                            {t('Try adjusting your filters')}
                         </div>
                     </div>
                 ) : (
@@ -540,16 +543,27 @@ export function EnhancedLogsPanel({
 
             <div className="enhanced-logs-status-bar">
                 <div className="enhanced-logs-status-left">
-                    <div className="enhanced-logs-status-item">
+                    <div
+                        className="enhanced-logs-status-item"
+                        title={
+                            isFilterActive && matchCount > filteredLogs.length
+                                ? t('Keeping the latest {0} matches only', filteredLogs.length)
+                                : undefined
+                        }
+                    >
                         <span>
-                            Showing {filteredLogs.length} of {logs.length} entries
+                            {t(
+                                'Showing {0} of {1} entries',
+                                isFilterActive ? matchCount : logs.length,
+                                totalCount
+                            )}
                         </span>
                     </div>
                     <div className="enhanced-logs-status-item errors">
-                        <span>{levelCounts.E + levelCounts.F} errors</span>
+                        <span>{t('{0} errors', levelCounts.E + levelCounts.F)}</span>
                     </div>
                     <div className="enhanced-logs-status-item warnings">
-                        <span>{levelCounts.W} warnings</span>
+                        <span>{t('{0} warnings', levelCounts.W)}</span>
                     </div>
                 </div>
 
@@ -557,38 +571,38 @@ export function EnhancedLogsPanel({
                     <button
                         className={`enhanced-logs-status-btn ${autoScroll ? 'active' : ''}`}
                         onClick={() => setAutoScroll((v) => !v)}
-                        title="Auto-scroll to new logs"
+                        title={t('Auto-scroll to new logs')}
                         type="button"
                     >
                         <ArrowDown size={12} />
-                        <span>Auto-scroll</span>
+                        <span>{t('Auto-scroll')}</span>
                     </button>
 
                     <button
                         className="enhanced-logs-status-btn"
                         onClick={onClearLogs}
-                        title="Clear logs (UI + device buffer)"
+                        title={t('Clear logs (UI + device buffer)')}
                         type="button"
                     >
                         <Trash2 size={12} />
-                        <span>Clear</span>
+                        <span>{t('Clear')}</span>
                     </button>
 
                     <button
                         className={`enhanced-logs-status-btn ${isStreaming ? 'streaming' : ''}`}
                         onClick={handleToggleStreaming}
                         type="button"
-                        title={isStreaming ? 'Pause logcat' : 'Start logcat'}
+                        title={isStreaming ? t('Pause logcat') : t('Start logcat')}
                     >
                         {isStreaming ? (
                             <>
                                 <Pause size={12} />
-                                <span>Pause</span>
+                                <span>{t('Pause')}</span>
                             </>
                         ) : (
                             <>
                                 <Play size={12} />
-                                <span>Start</span>
+                                <span>{t('Start')}</span>
                             </>
                         )}
                     </button>

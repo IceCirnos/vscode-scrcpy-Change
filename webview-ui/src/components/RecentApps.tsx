@@ -1,5 +1,6 @@
 import { useCallback, memo } from 'react';
 import type { AppInfo } from '../types';
+import { t } from '../i18n';
 
 interface RecentAppsProps {
     recentApps: AppInfo[];
@@ -34,7 +35,7 @@ export const RecentApps = memo(function RecentApps({
         return (
             <div className="recent-apps-container">
                 <div className="recent-apps-empty">
-                    <p>No recent apps</p>
+                    <p>{t('No recent apps')}</p>
                 </div>
             </div>
         );
@@ -45,7 +46,7 @@ export const RecentApps = memo(function RecentApps({
             {hasDebugApps && (
                 <div className="recent-apps-section">
                     <div className="recent-apps-section-header">
-                        <span className="recent-apps-section-title">Debug Apps</span>
+                        <span className="recent-apps-section-title">{t('Debug Apps')}</span>
                         <span className="recent-apps-section-badge">{debugApps.length}</span>
                         <svg
                             className="debug-icon"
@@ -86,7 +87,7 @@ export const RecentApps = memo(function RecentApps({
             {hasRecentApps && (
                 <div className="recent-apps-section">
                     <div className="recent-apps-section-header">
-                        <span className="recent-apps-section-title">Recent Apps</span>
+                        <span className="recent-apps-section-title">{t('Recent Apps')}</span>
                         <span className="recent-apps-section-count">{recentApps.length}</span>
                     </div>
                     <div className="recent-apps-carousel">

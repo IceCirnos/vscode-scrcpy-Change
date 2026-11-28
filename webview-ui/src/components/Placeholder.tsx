@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Monitor, Play, Info, Link } from 'lucide-react';
 import { useFitScale } from '../hooks';
+import { t } from '../i18n';
 
 interface PlaceholderProps {
     error?: string;
@@ -58,7 +59,7 @@ export function Placeholder({ error, isConnecting, onStart }: PlaceholderProps) 
                             <path d="M12 9v4m0 4h.01M5.07 19H19a2 2 0 0 0 1.73-3L13.73 4a2 2 0 0 0-3.46 0L3.27 16A2 2 0 0 0 5.07 19z" />
                         </svg>
                     </div>
-                    <h3 className="error-title">Connection Lost</h3>
+                    <h3 className="error-title">{t('Connection Lost')}</h3>
                     <p className="error-message">{error}</p>
                     <button className="error-retry-btn" onClick={onStart}>
                         <svg
@@ -71,7 +72,7 @@ export function Placeholder({ error, isConnecting, onStart }: PlaceholderProps) 
                         >
                             <path d="M21.5 2v6h-6M2.5 22v-6h6M2 11.5a10 10 0 0 1 18.8-4.3M22 12.5a10 10 0 0 1-18.8 4.2" />
                         </svg>
-                        <span>Retry</span>
+                        <span>{t('Retry')}</span>
                     </button>
                 </div>
             </PlaceholderFrame>
@@ -122,7 +123,7 @@ export function Placeholder({ error, isConnecting, onStart }: PlaceholderProps) 
                             <Link size={14} color="var(--vsc-text-muted)" />
                         </div>
                     </div>
-                    <p className="loading-text">Connecting...</p>
+                    <p className="loading-text">{t('Connecting...')}</p>
                 </div>
             </PlaceholderFrame>
         );
@@ -139,7 +140,7 @@ export function Placeholder({ error, isConnecting, onStart }: PlaceholderProps) 
                         <Play size={10} fill="white" color="white" />
                     </button>
                 </div>
-                <p className="placeholder-text">Press play to start mirroring</p>
+                <p className="placeholder-text">{t('Press play to start mirroring')}</p>
                 <div className="placeholder-info">
                     <Info size={8} />
                     <span>1080 × 2400 @ 60fps</span>

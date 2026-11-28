@@ -1,0 +1,12 @@
+{
+    "extension.displayName": "VS Code Scrcpy",
+    "extension.description": "Mirror Android device screen in VS Code using scrcpy",
+    "command.startMirror": "Scrcpy: Start Screen Mirror",
+    "command.stopMirror": "Scrcpy: Stop Screen Mirror",
+    "command.openFileManager": "Scrcpy: Open File Manager",
+    "command.openShellLogs": "Scrcpy: Open ADB Shell & Logs",
+    "command.openLogcat": "Scrcpy: Open Logcat",
+    "command.openMirrorInNewWindow": "Scrcpy: Open Mirror in New Window",
+    "viewContainer.title": "VS_Scrcpy",
+    "view.name": "Android Screen Mirror"
+}

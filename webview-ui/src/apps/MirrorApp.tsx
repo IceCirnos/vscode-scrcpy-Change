@@ -1,15 +1,20 @@
 import { useState, useCallback, useEffect, useRef, type CSSProperties } from 'react';
-import { Toolbar, VideoCanvas, Placeholder, PhoneFrame, ZoomHud } from '../components';
+import { Toolbar, Placeholder, ZoomHud } from '../components';
 import type { VideoCanvasHandle } from '../components';
-import {
-    useVSCodeMessages,
-    useVideoDecoder,
-    useSettingsStorage,
-    useZoom,
-    useFrameFit,
-} from '../hooks';
-import type { ConnectionStatus, ExtensionMessage, DeviceListItem, ScrollEventData } from '../types';
+import { MirrorTile } from '../components/MirrorTile';
+import { createVideoPacketBus, type VideoPacketBus } from '../components/VideoPacketBus';
+import { useVSCodeMessages, useSettingsStorage, useZoom, useFrameFit } from '../hooks';
+import type { AppSettings } from '../hooks/useSettingsStorage';
+import type {
+    ConnectionStatus,
+    DisplayInfo,
+    ExtensionMessage,
+    DeviceListItem,
+    GridLayout,
+    ScrollEventData,
+} from '../types';
 import { copyPngToClipboard } from '../utils/clipboardImage';
+import { t } from '../i18n';
 import '../styles/toolbar.css';
 import '../styles/settingsPanel.css';
 import '../styles/videoContainer.css';
@@ -17,9 +22,33 @@ import '../styles/zoomHud.css';
 import '../styles/phoneFrame.css';
 import '../styles/deviceFrames.css';
 import '../styles/placeholder.css';
+import '../styles/mirrorGrid.css';
 
 /** Physical Samsung S20 body ratio (69.1mm x 151.7mm), matching deviceFrames.css */
 const DEVICE_SKIN_ASPECT_RATIO = 69.1 / 151.7;
+
+function normalizeDisplayIds(value: unknown): number[] {
+    if (!Array.isArray(value)) {
+        return [0];
+    }
+    const ids = Array.from(
+        new Set(
+            value.filter(
+                (id): id is number => typeof id === 'number' && Number.isInteger(id) && id >= 0
+            )
+        )
+    ).sort((a, b) => a - b);
+    return ids.length > 0 ? ids : [0];
+}
+
+function toScrcpySettings(settings: Partial<AppSettings>, displayIds: number[]) {
+    return {
+        maxSize: parseInt(settings.quality || '0', 10),
+        maxFps: parseInt(settings.fps || '60', 10),
+        videoBitRate: parseInt(settings.bitrate || '8', 10) * 1_000_000,
+        displayIds,
+    };
+}
 
 export default function MirrorApp() {
     const [status, setStatus] = useState<ConnectionStatus>('disconnected');
@@ -31,18 +60,50 @@ export default function MirrorApp() {
     // Alt held while zoomed in: pan is one click away, so show the grab cursor
     const [isPanReady, setIsPanReady] = useState(false);
 
-    // Imperative handle on the canvas. Zoom/pan invalidate its rect cache through
-    // this instead of through a changing prop, so the transform never re-renders
-    // the canvas - the decoder is drawing into it.
-    const canvasHandleRef = useRef<VideoCanvasHandle | null>(null);
+    const [displays, setDisplays] = useState<DisplayInfo[]>([]);
+    const [isLoadingDisplays, setIsLoadingDisplays] = useState(false);
+    const [activeDisplayIds, setActiveDisplayIds] = useState<number[]>([]);
+    const [activeDisplayId, setActiveDisplayId] = useState(0);
+
+    // Imperative handles, one per tile. Zoom/pan invalidate every rect cache
+    // through these instead of through changing props, so the transform never
+    // re-renders a canvas that a decoder is drawing into.
+    const canvasHandlesRef = useRef(new Map<number, VideoCanvasHandle>());
     const handleTransformChange = useCallback(() => {
-        canvasHandleRef.current?.invalidateGeometry();
+        for (const handle of canvasHandlesRef.current.values()) {
+            handle.invalidateGeometry();
+        }
     }, []);
+    const registerCanvasHandle = useCallback(
+        (displayId: number, handle: VideoCanvasHandle | null) => {
+            if (handle) {
+                canvasHandlesRef.current.set(displayId, handle);
+            } else {
+                canvasHandlesRef.current.delete(displayId);
+            }
+        },
+        []
+    );
+
+    // Video messages bypass React state. One bus, one listener per live tile.
+    const busRef = useRef<VideoPacketBus | null>(null);
+    if (!busRef.current) {
+        busRef.current = createVideoPacketBus();
+    }
+    const videoBus = busRef.current;
 
     // Load settings from storage
-    const { settings, isLoaded, updateSetting, resetSettings } = useSettingsStorage();
+    const { settings, isLoaded, saveSettings, updateSetting, resetSettings } = useSettingsStorage();
     const showDeviceSkin = settings.showDeviceSkin ?? true;
     const persistentMirroring = settings.persistentMirroring ?? false;
+    const rightClickBack = settings.rightClickBack !== false;
+    const [selectedDisplayIds, setSelectedDisplayIds] = useState<number[]>(
+        settings.displayIds ?? [0]
+    );
+    const selectedDisplayIdsRef = useRef(selectedDisplayIds);
+    // Enumeration pushes the server jar and launches scrcpy in list mode, so an
+    // implicit probe must not repeat for a device that was already scanned.
+    const lastProbedDeviceIdRef = useRef<string | null>(null);
 
     const handleZoomPersist = useCallback(
         (value: number) => {
@@ -105,10 +166,11 @@ export default function MirrorApp() {
 
     // The skin is laid out from --phone-height, so size it to the panel instead of
     // leaving it at the 630px design default. Skinless mirroring already stretches.
+    // Measured even with the skin off: the multi-display grid needs a tile height
+    // that fits the viewport, while the single-display skinless view still stretches.
     const frameHeight = useFrameFit({
         containerRef: viewportRef,
         aspectRatio: DEVICE_SKIN_ASPECT_RATIO,
-        enabled: showDeviceSkin,
     });
 
     const addLog = useCallback((_message: string, _level: 'info' | 'warn' | 'error' = 'info') => {
@@ -118,45 +180,48 @@ export default function MirrorApp() {
     // Use a ref to store postMessage to avoid circular dependency
     const postMessageRef = useRef<((msg: any) => void) | null>(null);
 
-    // Stable, so it cannot invalidate the decoder's configuration callbacks.
-    const requestKeyFrame = useCallback(() => {
-        postMessageRef.current?.({ command: 'video-request-keyframe' });
+    // Stable: every decoder holds these callbacks across configurations, and each
+    // one tags its request with the display it owns.
+    const requestKeyFrame = useCallback((displayId: number) => {
+        postMessageRef.current?.({ command: 'video-request-keyframe', displayId });
     }, []);
 
-    // Stable for the same reason: the decoder holds it across configurations.
-    const reportBackpressure = useCallback((saturated: boolean) => {
-        postMessageRef.current?.({ command: 'video-backpressure', saturated });
+    const reportBackpressure = useCallback((displayId: number, saturated: boolean) => {
+        postMessageRef.current?.({ command: 'video-backpressure', displayId, saturated });
     }, []);
 
-    const { setCanvas, processVideoConfig, processVideoPacket, reset, getVideoSize } =
-        useVideoDecoder({
-            onLog: addLog,
-            onRequestKeyFrame: requestKeyFrame,
-            onBackpressureChange: reportBackpressure,
-        });
+    const resetAllDecoders = useCallback(() => {
+        for (const displayId of canvasHandlesRef.current.keys()) {
+            videoBus.publish(displayId, { type: 'reset' });
+        }
+    }, [videoBus]);
 
     const handleMessage = useCallback(
         (message: ExtensionMessage) => {
-            // Process video outside React's batching for maximum performance.
-            // Deliberately not gated on connection status: `connected` is posted
-            // before streaming starts, so gating here can drop the one configuration
-            // packet of the stream and leave a permanently black canvas. The decoder
-            // hook ignores frames it cannot yet decode on its own.
+            // Process video outside React's batching for maximum performance. The bus
+            // delivers a packet straight to its tile's decoder; no React state is
+            // touched at frame rate. Deliberately not gated on connection status:
+            // `connected` arrives before the first configuration packet.
             if (message.type === 'video') {
-                processVideoPacket(message.data, message.k === 1, message.pts);
-                return; // Early return - video messages don't need state updates
-            }
-
-            if (message.type === 'video-config') {
-                processVideoConfig(message.data);
+                videoBus.publish(message.displayId, {
+                    type: 'packet',
+                    data: message.data,
+                    keyframe: message.k === 1,
+                    pts: message.pts,
+                });
                 return;
             }
 
-            // Sent when the extension resumes forwarding after skipping frames. Clearing
-            // the decoder makes it ignore the rest of the interrupted GOP and pick up
-            // cleanly on the keyframe the extension just requested from the device.
+            if (message.type === 'video-config') {
+                videoBus.publish(message.displayId, { type: 'config', data: message.data });
+                return;
+            }
+
+            // Sent when the extension resumes forwarding after skipping frames. Each
+            // decoder ignores the rest of the interrupted GOP and picks up cleanly on
+            // the keyframe the extension just requested from the device.
             if (message.type === 'video-reset') {
-                reset();
+                videoBus.publish(message.displayId, { type: 'reset' });
                 return;
             }
 
@@ -165,22 +230,92 @@ export default function MirrorApp() {
             switch (message.type) {
                 case 'connecting':
                     setStatus('connecting');
+                    setActiveDisplayIds([]);
                     break;
 
                 case 'connected':
                     setStatus('connected');
                     setError(undefined);
+                    // Display events usually arrive first; fall back to the configured
+                    // selection for hosts that only emit the aggregate signal.
+                    setActiveDisplayIds((previous) =>
+                        previous.length > 0 ? previous : selectedDisplayIdsRef.current
+                    );
                     // Request device info after state update
                     setTimeout(() => {
                         postMessageRef.current?.({ command: 'get-device-info' });
                     }, 0);
                     break;
 
+                // Sent by a freshly created webview after a mirror was moved into a
+                // separate VS Code window. Webview state is per-webview, so without
+                // this the new window would lose every setting and the live stream.
+                case 'restore-state': {
+                    const snapshot = message.snapshot;
+                    const ids = normalizeDisplayIds(snapshot.displayIds);
+                    // Saving the whole snapshot (including displayIds) keeps the
+                    // selection alive if VS Code reloads the webview during the move.
+                    saveSettings({
+                        ...(snapshot.settings ?? {}),
+                        displayIds: ids,
+                    } as Partial<AppSettings>);
+
+                    selectedDisplayIdsRef.current = ids;
+                    setSelectedDisplayIds(ids);
+
+                    if (snapshot.deviceId) {
+                        lastProbedDeviceIdRef.current = snapshot.deviceId;
+                        setSelectedDeviceId(snapshot.deviceId);
+                    }
+
+                    if (snapshot.wasStreaming) {
+                        setTimeout(() => {
+                            postMessageRef.current?.({
+                                command: 'start',
+                                settings: toScrcpySettings(snapshot.settings ?? {}, ids),
+                            });
+                        }, 0);
+                    }
+                    break;
+                }
+
+                case 'display-list': {
+                    setDisplays(message.displays);
+                    setIsLoadingDisplays(false);
+                    // Drop saved displays the device no longer reports, but never
+                    // drop the primary one. Normalize outside the state updater so
+                    // the ref and persisted settings cannot diverge in StrictMode.
+                    const detected = new Set(message.displays.map((display) => display.id));
+                    const stillPresent = selectedDisplayIdsRef.current.filter((id) =>
+                        detected.has(id)
+                    );
+                    const next = stillPresent.length > 0 ? stillPresent : [0];
+                    selectedDisplayIdsRef.current = next;
+                    setSelectedDisplayIds(next);
+                    updateSetting('displayIds', next);
+                    break;
+                }
+
+                case 'display-connected':
+                    setActiveDisplayIds((previous) =>
+                        previous.includes(message.displayId)
+                            ? previous
+                            : [...previous, message.displayId].sort((a, b) => a - b)
+                    );
+                    break;
+
+                case 'display-disconnected':
+                    setActiveDisplayIds((previous) =>
+                        previous.filter((id) => id !== message.displayId)
+                    );
+                    break;
+
                 case 'disconnected':
                     setStatus('disconnected');
                     // A capture in flight will never answer once the session is gone.
                     setIsCapturing(false);
-                    reset();
+                    resetAllDecoders();
+                    setActiveDisplayIds([]);
                     break;
 
                 case 'error':
@@ -223,6 +358,9 @@ export default function MirrorApp() {
                     break;
 
                 case 'device-selected':
+                    // Updating selectedDeviceId retriggers the probe effect. Posting
+                    // here as well would enumerate displays twice (and restart the
+                    // scrcpy server twice) for every device change.
                     setSelectedDeviceId(message.deviceId);
                     break;
 
@@ -235,7 +373,7 @@ export default function MirrorApp() {
                     break;
             }
         },
-        [processVideoConfig, processVideoPacket, reset]
+        [videoBus, resetAllDecoders, updateSetting, saveSettings]
     );
 
     const { postMessage } = useVSCodeMessages(handleMessage);
@@ -249,6 +387,63 @@ export default function MirrorApp() {
     useEffect(() => {
         postMessage({ command: 'get-device-list' });
     }, [postMessage]);
+
+    useEffect(() => {
+        selectedDisplayIdsRef.current = selectedDisplayIds;
+    }, [selectedDisplayIds]);
+
+    // Settings arrive from webview state after the first render; adopt the saved
+    // display selection once so a stored multi-display choice is not lost.
+    const didLoadDisplaySettingsRef = useRef(false);
+    useEffect(() => {
+        if (!isLoaded || didLoadDisplaySettingsRef.current) {
+            return;
+        }
+        didLoadDisplaySettingsRef.current = true;
+        const saved = settings.displayIds ?? [0];
+        selectedDisplayIdsRef.current = saved;
+        setSelectedDisplayIds(saved);
+    }, [isLoaded, settings.displayIds]);
+
+    const probeDisplays = useCallback(
+        (deviceId: string, force: boolean) => {
+            if (!force && lastProbedDeviceIdRef.current === deviceId) {
+                return;
+            }
+            lastProbedDeviceIdRef.current = deviceId;
+            setIsLoadingDisplays(true);
+            postMessage({ command: 'get-displays', deviceId });
+        },
+        [postMessage]
+    );
+
+    const getTargetDeviceId = useCallback(
+        () => selectedDeviceId ?? deviceList[0]?.id ?? null,
+        [deviceList, selectedDeviceId]
+    );
+
+    const isConnectedRef = useRef(status === 'connected');
+    useEffect(() => {
+        isConnectedRef.current = status === 'connected';
+    }, [status]);
+
+    useEffect(() => {
+        const deviceId = getTargetDeviceId();
+        // `connected` also delivers a device-selected message. A live mirror
+        // already owns the ADB connection, so don't launch a second scrcpy
+        // server just to enumerate screens mid-stream.
+        if (deviceId && !isConnectedRef.current) {
+            probeDisplays(deviceId, false);
+        }
+    }, [getTargetDeviceId, probeDisplays]);
+
+    // Explicit refresh from the settings panel or toolbar always forces a scan.
+    const handleRefreshDisplays = useCallback(() => {
+        const deviceId = getTargetDeviceId();
+        if (deviceId) {
+            probeDisplays(deviceId, true);
+        }
+    }, [getTargetDeviceId, probeDisplays]);
 
     // Keep extension behavior in sync with toolbar setting.
     useEffect(() => {
@@ -275,20 +470,45 @@ export default function MirrorApp() {
         postMessage({ command: 'get-device-list' });
     }, [addLog, postMessage]);
 
+    const handleToggleDisplay = useCallback(
+        (displayId: number) => {
+            const current = selectedDisplayIdsRef.current;
+            const toggled = current.includes(displayId)
+                ? current.filter((id) => id !== displayId)
+                : [...current, displayId].sort((a, b) => a - b);
+            // Keep at least the primary display selected.
+            const next = toggled.length > 0 ? toggled : [0];
+            selectedDisplayIdsRef.current = next;
+            setSelectedDisplayIds(next);
+            updateSetting('displayIds', next);
+
+            if (status === 'connected') {
+                postMessage({ command: 'set-displays', displayIds: next });
+            }
+        },
+        [postMessage, status, updateSetting]
+    );
+
+    const handleActivateDisplay = useCallback((displayId: number) => {
+        setActiveDisplayId(displayId);
+    }, []);
+
+    useEffect(() => {
+        if (activeDisplayIds.length > 0 && !activeDisplayIds.includes(activeDisplayId)) {
+            setActiveDisplayId(activeDisplayIds[0]);
+        }
+    }, [activeDisplayId, activeDisplayIds]);
+
     const handleStart = useCallback(() => {
         addLog('Starting mirror...');
         setError(undefined);
-        reset();
+        resetAllDecoders();
         // Send scrcpy settings with the start command
         postMessage({
             command: 'start',
-            settings: {
-                maxSize: parseInt(settings.quality || '0', 10),
-                maxFps: parseInt(settings.fps || '60', 10),
-                videoBitRate: parseInt(settings.bitrate || '8', 10) * 1_000_000,
-            },
+            settings: toScrcpySettings(settings, selectedDisplayIdsRef.current),
         });
-    }, [addLog, reset, postMessage, settings.quality, settings.fps, settings.bitrate]);
+    }, [addLog, resetAllDecoders, postMessage, settings.quality, settings.fps, settings.bitrate]);
 
     const handleStop = useCallback(() => {
         addLog('Stopping mirror...');
@@ -299,23 +519,37 @@ export default function MirrorApp() {
         addLog('Retrying connection...');
         // First stop any existing connection
         postMessage({ command: 'stop' });
-        // Clear error and reset video decoder
+        // Clear error and reset video decoders
         setError(undefined);
-        reset();
+        resetAllDecoders();
         // Wait a bit before restarting to ensure clean stop
         setTimeout(() => {
             postMessage({
                 command: 'start',
-                settings: {
-                    maxSize: parseInt(settings.quality || '0', 10),
-                    maxFps: parseInt(settings.fps || '60', 10),
-                    videoBitRate: parseInt(settings.bitrate || '8', 10) * 1_000_000,
-                },
+                settings: toScrcpySettings(settings, selectedDisplayIdsRef.current),
             });
         }, 300);
-    }, [addLog, reset, postMessage, settings.quality, settings.fps, settings.bitrate]);
+    }, [addLog, resetAllDecoders, postMessage, settings.quality, settings.fps, settings.bitrate]);
 
     const isConnected = status === 'connected';
+    const hasMultipleDisplays = activeDisplayIds.length > 1;
+    const gridLayout: GridLayout = settings.gridLayout ?? 'auto';
+    const displayCount = Math.max(1, activeDisplayIds.length);
+
+    let gridColumns: number;
+    let gridRows: number;
+    if (gridLayout === 'vertical') {
+        gridColumns = 1;
+        gridRows = displayCount;
+    } else if (gridLayout === 'horizontal') {
+        gridColumns = displayCount;
+        gridRows = 1;
+    } else {
+        gridColumns = Math.min(3, Math.max(2, Math.ceil(Math.sqrt(displayCount))));
+        gridRows = Math.ceil(displayCount / gridColumns);
+    }
+    const tileHeight =
+        gridLayout === 'auto' ? frameHeight / Math.max(gridColumns, gridRows, 1) : frameHeight;
 
     const handleHome = useCallback(() => {
         if (!isConnected) {
@@ -323,8 +557,8 @@ export default function MirrorApp() {
             return;
         }
         addLog('Home button pressed');
-        postMessage({ command: 'home' });
-    }, [isConnected, addLog, postMessage]);
+        postMessage({ command: 'home', displayId: activeDisplayId });
+    }, [isConnected, addLog, postMessage, activeDisplayId]);
 
     const handleBack = useCallback(() => {
         if (!isConnected) {
@@ -332,8 +566,21 @@ export default function MirrorApp() {
             return;
         }
         addLog('Back button pressed');
-        postMessage({ command: 'back' });
-    }, [isConnected, addLog, postMessage]);
+        postMessage({ command: 'back', displayId: activeDisplayId });
+    }, [isConnected, addLog, postMessage, activeDisplayId]);
+
+    // Right-click targets the canvas that received it, so this must not fall back
+    // to the toolbar's active display.
+    const handleRightClickBack = useCallback(
+        (displayId: number) => {
+            if (!isConnected) {
+                return;
+            }
+            addLog(`Right-click Back on display ${displayId}`);
+            postMessage({ command: 'back', displayId });
+        },
+        [isConnected, addLog, postMessage]
+    );
 
     const handleAppView = useCallback(() => {
         if (!isConnected) {
@@ -341,8 +588,8 @@ export default function MirrorApp() {
             return;
         }
         addLog('App view button pressed');
-        postMessage({ command: 'app-switch' });
-    }, [isConnected, addLog, postMessage]);
+        postMessage({ command: 'app-switch', displayId: activeDisplayId });
+    }, [isConnected, addLog, postMessage, activeDisplayId]);
 
     const handleScreenshot = useCallback(() => {
         if (!isConnected) {
@@ -356,6 +603,7 @@ export default function MirrorApp() {
 
     const handleTouchEvent = useCallback(
         (
+            displayId: number,
             action: 'down' | 'move' | 'up',
             x: number,
             y: number,
@@ -364,6 +612,7 @@ export default function MirrorApp() {
         ) => {
             postMessage({
                 command: 'touch',
+                displayId,
                 action,
                 x,
                 y,
@@ -376,6 +625,7 @@ export default function MirrorApp() {
 
     const handleScrollEvent = useCallback(
         (
+            displayId: number,
             x: number,
             y: number,
             deltaX: number,
@@ -390,6 +640,7 @@ export default function MirrorApp() {
 
             const message: ScrollEventData = {
                 command: 'scroll',
+                displayId,
                 x,
                 y,
                 deltaX,
@@ -404,9 +655,10 @@ export default function MirrorApp() {
     );
 
     const handleKeyEvent = useCallback(
-        (action: 'down' | 'up', keyCode: number, metaState: number) => {
+        (displayId: number, action: 'down' | 'up', keyCode: number, metaState: number) => {
             postMessage({
                 command: 'key',
+                displayId,
                 action,
                 keyCode,
                 metaState,
@@ -416,8 +668,8 @@ export default function MirrorApp() {
     );
 
     const handlePasteText = useCallback(
-        (text: string) => {
-            postMessage({ command: 'paste', text });
+        (displayId: number, text: string) => {
+            postMessage({ command: 'paste', displayId, text });
         },
         [postMessage]
     );
@@ -475,6 +727,28 @@ export default function MirrorApp() {
         [updateSetting]
     );
 
+    const handleRightClickBackChange = useCallback(
+        (enabled: boolean) => updateSetting('rightClickBack', enabled),
+        [updateSetting]
+    );
+
+    const handleGridLayoutChange = useCallback(
+        (layout: GridLayout) => updateSetting('gridLayout', layout),
+        [updateSetting]
+    );
+
+    const handleOpenInNewWindow = useCallback(() => {
+        postMessage({
+            command: 'open-in-new-window',
+            snapshot: {
+                deviceId: selectedDeviceId ?? deviceList[0]?.id ?? null,
+                displayIds: selectedDisplayIdsRef.current,
+                settings: { ...settings },
+                wasStreaming: status === 'connected',
+            },
+        });
+    }, [deviceList, postMessage, selectedDeviceId, settings, status]);
+
     const handleResetSettings = useCallback(() => {
         resetSettings();
         resetZoom();
@@ -489,7 +763,7 @@ export default function MirrorApp() {
     // onTransformChange instead, which fires after the transform is written.
     useEffect(() => {
         handleTransformChange();
-    }, [showDeviceSkin, frameHeight, handleTransformChange]);
+    }, [showDeviceSkin, frameHeight, gridLayout, handleTransformChange]);
 
     // Surface the zoom HUD briefly once the stream comes up, so it's discoverable
     useEffect(() => {
@@ -524,6 +798,35 @@ export default function MirrorApp() {
         document.documentElement.style.setProperty('--video-canvas-cursor', cursor);
     }, [isLoaded, settings.cursorStyle]);
 
+    const renderTile = (displayId: number) => (
+        <MirrorTile
+            key={displayId}
+            displayId={displayId}
+            label={hasMultipleDisplays ? t('Display {0}', displayId) : undefined}
+            isConnected={isConnected}
+            isActive={hasMultipleDisplays && displayId === activeDisplayId}
+            isGridTile={hasMultipleDisplays}
+            bus={videoBus}
+            skinColor={settings.deviceSkinColor}
+            skinVisible={showDeviceSkin}
+            touchEnabled={settings.touchFeedback !== false}
+            onActivate={handleActivateDisplay}
+            onRequestKeyFrame={requestKeyFrame}
+            onBackpressureChange={reportBackpressure}
+            onRegisterHandle={registerCanvasHandle}
+            onTouchEvent={handleTouchEvent}
+            onScrollEvent={handleScrollEvent}
+            onKeyEvent={handleKeyEvent}
+            onPasteText={handlePasteText}
+            rightClickBack={rightClickBack}
+            onRightClickBack={handleRightClickBack}
+            onLog={addLog}
+            onZoomWheel={zoomAtPoint}
+            onPan={panBy}
+            onPanStateChange={handlePanStateChange}
+        />
+    );
+
     return (
         <>
             <div
@@ -533,8 +836,12 @@ export default function MirrorApp() {
                 } ${isPanning ? 'panning' : ''} ${isPanReady && !isPanning ? 'pan-ready' : ''}`}
                 style={
                     {
-                        // Custom properties aren't part of React's CSSProperties
-                        '--phone-height': `${frameHeight}px`,
+                        // Custom properties aren't part of React's CSSProperties.
+                        // The grid uses a smaller frame height so several tiles fit.
+                        '--phone-height': `${hasMultipleDisplays ? tileHeight : frameHeight}px`,
+                        '--frame-ratio': DEVICE_SKIN_ASPECT_RATIO,
+                        '--grid-columns': gridColumns,
+                        '--grid-rows': gridRows,
                     } as CSSProperties
                 }
             >
@@ -545,31 +852,19 @@ export default function MirrorApp() {
                             --phone-height therefore rides the container instead: it
                             inherits down to the frame, and React owns that node's
                             style outright. */}
-                        <div ref={contentRef} className="zoom-content">
-                            {/* Rendered unconditionally: swapping the canvas between two
-                                parents would remount it and drop the running stream. */}
-                            <PhoneFrame
-                                skinColor={settings.deviceSkinColor}
-                                skinVisible={showDeviceSkin}
-                            >
-                                <div className="mirror-stage">
-                                    <VideoCanvas
-                                        ref={canvasHandleRef}
-                                        isConnected={isConnected}
-                                        canvasRef={setCanvas}
-                                        getVideoSize={getVideoSize}
-                                        onTouchEvent={handleTouchEvent}
-                                        onScrollEvent={handleScrollEvent}
-                                        onKeyEvent={handleKeyEvent}
-                                        onPasteText={handlePasteText}
-                                        onLog={addLog}
-                                        touchEnabled={settings.touchFeedback !== false}
-                                        onZoomWheel={zoomAtPoint}
-                                        onPan={panBy}
-                                        onPanStateChange={handlePanStateChange}
-                                    />
+                        <div
+                            ref={contentRef}
+                            className={`zoom-content${hasMultipleDisplays ? ' mirror-zoom-content' : ''}`}
+                        >
+                            {/* One tile per live display. Tiles are keyed by id, so
+                                toggling another display never remounts this decoder. */}
+                            {hasMultipleDisplays ? (
+                                <div className={`mirror-grid layout-${gridLayout}`}>
+                                    {activeDisplayIds.map(renderTile)}
                                 </div>
-                            </PhoneFrame>
+                            ) : (
+                                renderTile(activeDisplayIds[0] ?? 0)
+                            )}
                         </div>
                         <ZoomHud
                             zoom={zoom}
@@ -625,6 +920,17 @@ export default function MirrorApp() {
                 onResetSettings={handleResetSettings}
                 persistentMirroring={persistentMirroring}
                 onPersistentMirroringChange={handlePersistentMirroringChange}
+                rightClickBack={rightClickBack}
+                onRightClickBackChange={handleRightClickBackChange}
+                gridLayout={gridLayout}
+                onGridLayoutChange={handleGridLayoutChange}
+                onOpenInNewWindow={handleOpenInNewWindow}
+                displays={displays}
+                selectedDisplayIds={selectedDisplayIds}
+                onToggleDisplay={handleToggleDisplay}
+                onRefreshDisplays={handleRefreshDisplays}
+                isLoadingDisplays={isLoadingDisplays}
+                activeDisplayId={activeDisplayId}
             />
         </>
     );

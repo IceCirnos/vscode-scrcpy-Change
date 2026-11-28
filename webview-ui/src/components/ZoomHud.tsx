@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import { Minus, Plus } from 'lucide-react';
 import { MIN_ZOOM, MAX_ZOOM, DEFAULT_ZOOM } from '../hooks/useZoom';
+import { t } from '../i18n';
 
 interface ZoomHudProps {
     zoom: number;
@@ -37,7 +38,7 @@ export const ZoomHud = memo(function ZoomHud({
             onFocus={onHoldVisible}
             onBlur={onReleaseVisible}
         >
-            <span className="zoom-hud-level" title="Alt + drag (or middle-drag) to pan">
+            <span className="zoom-hud-level" title={t('Alt + drag (or middle-drag) to pan')}>
                 {percentage}%
             </span>
 
@@ -46,8 +47,8 @@ export const ZoomHud = memo(function ZoomHud({
                     className="btn-icon zoom-hud-btn"
                     onClick={onZoomOut}
                     disabled={zoom <= MIN_ZOOM}
-                    title="Zoom out"
-                    aria-label="Zoom out"
+                    title={t('Zoom out')}
+                    aria-label={t('Zoom out')}
                 >
                     <Minus size={14} />
                 </button>
@@ -55,8 +56,8 @@ export const ZoomHud = memo(function ZoomHud({
                     className="btn-icon zoom-hud-btn"
                     onClick={onZoomIn}
                     disabled={zoom >= MAX_ZOOM}
-                    title="Zoom in"
-                    aria-label="Zoom in"
+                    title={t('Zoom in')}
+                    aria-label={t('Zoom in')}
                 >
                     <Plus size={14} />
                 </button>
@@ -66,9 +67,9 @@ export const ZoomHud = memo(function ZoomHud({
                 className="zoom-hud-reset"
                 onClick={onReset}
                 disabled={isDefault}
-                title="Reset zoom to 100%"
+                title={t('Reset zoom to 100%')}
             >
-                Reset
+                {t('Reset')}
             </button>
         </div>
     );

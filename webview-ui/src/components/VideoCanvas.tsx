@@ -40,6 +40,11 @@ interface VideoCanvasProps {
     onPan?: (deltaX: number, deltaY: number) => void;
     /** Fired when a pan drag starts/ends, so the parent can update the cursor */
     onPanStateChange?: (isPanning: boolean) => void;
+    /** Focus/click target: keyboard and toolbar commands follow this display. */
+    onActivate?: () => void;
+    /** Suppress the webview menu and send Android BACK on right-click. */
+    rightClickBack?: boolean;
+    onRightClickBack?: () => void;
 }
 
 // Minimum interval between touch move events (ms)
@@ -60,6 +65,9 @@ export const VideoCanvas = memo(
             onZoomWheel,
             onPan,
             onPanStateChange,
+            onActivate,
+            rightClickBack = false,
+            onRightClickBack,
         },
         ref
     ) {
@@ -345,8 +353,10 @@ export const VideoCanvas = memo(
                 event.preventDefault();
                 isPointerDownRef.current = true;
 
-                // Focus canvas for keyboard events
+                // Focus canvas for keyboard events. onFocus also fires here, but the
+                // explicit call keeps activation correct if focus was already on it.
                 internalCanvasRef.current?.focus();
+                onActivate?.();
 
                 // Force rect update on pointer down for accuracy
                 cachedRectRef.current = internalCanvasRef.current?.getBoundingClientRect() || null;
@@ -371,6 +381,7 @@ export const VideoCanvas = memo(
                 sendTouchEvent,
                 onPan,
                 onPanStateChange,
+                onActivate,
             ]
         );
 
@@ -493,6 +504,8 @@ export const VideoCanvas = memo(
                     return;
                 }
 
+                onActivate?.();
+
                 const canvasRect = getCachedRect();
                 if (!canvasRect) return;
 
@@ -527,6 +540,7 @@ export const VideoCanvas = memo(
                 getVideoSize,
                 onScrollEvent,
                 onZoomWheel,
+                onActivate,
             ]
         );
 
@@ -551,6 +565,21 @@ export const VideoCanvas = memo(
                 event.preventDefault();
             }
         }, []);
+
+        // scrcpy-style gesture: right-click targets the clicked display and presses
+        // Back. When disabled, leave the normal webview context menu untouched.
+        const handleContextMenu = useCallback(
+            (event: React.MouseEvent) => {
+                if (!rightClickBack || !isConnected || !onRightClickBack) {
+                    return;
+                }
+                event.preventDefault();
+                internalCanvasRef.current?.focus();
+                onActivate?.();
+                onRightClickBack();
+            },
+            [rightClickBack, isConnected, onRightClickBack, onActivate]
+        );
 
         // Handle paste events (Ctrl+V)
         const handlePaste = useCallback(
@@ -584,9 +613,11 @@ export const VideoCanvas = memo(
                 onPointerCancel={handlePointerUp}
                 onPointerLeave={handlePointerLeave}
                 onAuxClick={handleAuxClick}
+                onContextMenu={handleContextMenu}
                 onKeyDown={handleKeyDown}
                 onKeyUp={handleKeyUp}
                 onPaste={handlePaste}
+                onFocus={onActivate}
             />
         );
     })

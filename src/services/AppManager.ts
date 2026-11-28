@@ -1,3 +1,4 @@
+import { l10n } from 'vscode';
 import { AdbCommandRunner } from './AdbCommandRunner';
 
 export interface AppInfo {
@@ -78,7 +79,7 @@ export class AppManager {
     private runShellCommand(command: string[], timeoutMs: number): Promise<string> {
         const deviceId = this.deviceId;
         if (!deviceId) {
-            return Promise.reject(new Error('No device selected'));
+            return Promise.reject(new Error(l10n.t('No device selected')));
         }
         return AdbCommandRunner.shell(deviceId, command, timeoutMs);
     }
@@ -89,7 +90,7 @@ export class AppManager {
      */
     private async ensurePackageIndex(force: boolean): Promise<Map<string, AppInfo>> {
         if (!this.deviceId) {
-            throw new Error('No device selected');
+            throw new Error(l10n.t('No device selected'));
         }
 
         const isFresh =
@@ -220,7 +221,7 @@ export class AppManager {
 
     async getInstalledApps(force = false): Promise<AppInfo[]> {
         if (!this.deviceId) {
-            throw new Error('No device selected');
+            throw new Error(l10n.t('No device selected'));
         }
 
         try {
@@ -233,14 +234,14 @@ export class AppManager {
             return apps;
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : String(error);
-            this.events.onError(`Failed to get installed apps: ${errorMessage}`);
+            this.events.onError(l10n.t('Failed to get installed apps: {0}', errorMessage));
             throw error;
         }
     }
 
     async getDebugApps(force = false): Promise<AppInfo[]> {
         if (!this.deviceId) {
-            throw new Error('No device selected');
+            throw new Error(l10n.t('No device selected'));
         }
 
         if (
@@ -265,14 +266,14 @@ export class AppManager {
             return debugApps;
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : String(error);
-            this.events.onError(`Failed to get debug apps: ${errorMessage}`);
+            this.events.onError(l10n.t('Failed to get debug apps: {0}', errorMessage));
             throw error;
         }
     }
 
     async getRecentApps(force = false): Promise<AppInfo[]> {
         if (!this.deviceId) {
-            throw new Error('No device selected');
+            throw new Error(l10n.t('No device selected'));
         }
 
         if (
@@ -297,7 +298,7 @@ export class AppManager {
             })
             .catch((error) => {
                 const errorMessage = error instanceof Error ? error.message : String(error);
-                this.events.onError(`Failed to get recent apps: ${errorMessage}`);
+                this.events.onError(l10n.t('Failed to get recent apps: {0}', errorMessage));
                 throw error;
             })
             .finally(() => {
@@ -366,7 +367,7 @@ export class AppManager {
 
     async launchApp(packageName: string): Promise<void> {
         if (!this.deviceId) {
-            throw new Error('No device selected');
+            throw new Error(l10n.t('No device selected'));
         }
 
         try {
@@ -379,7 +380,7 @@ export class AppManager {
             this.recentAppsCacheAt = 0;
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : String(error);
-            this.events.onError(`Failed to launch app ${packageName}: ${errorMessage}`);
+            this.events.onError(l10n.t('Failed to launch app {0}: {1}', packageName, errorMessage));
             throw error;
         }
     }

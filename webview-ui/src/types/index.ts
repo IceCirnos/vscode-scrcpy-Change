@@ -104,8 +104,26 @@ export interface AppProcess {
     isRunning: boolean;
 }
 
+/** A display reported by the scrcpy server's `--list-displays` mode. */
+export interface DisplayInfo {
+    id: number;
+    resolution?: string;
+}
+
+/** Manual layout preference for the multi-display mirror grid. */
+export type GridLayout = 'auto' | 'horizontal' | 'vertical';
+
+/** Serializable mirror state carried into a new VS Code window. */
+export interface MirrorSessionSnapshot {
+    deviceId?: string | null;
+    displayIds?: number[];
+    settings?: Record<string, unknown>;
+    wasStreaming?: boolean;
+}
+
 export interface TouchEventData {
     command: 'touch';
+    displayId?: number;
     action: 'down' | 'move' | 'up';
     x: number;
     y: number;
@@ -115,6 +133,7 @@ export interface TouchEventData {
 
 export interface KeyEventData {
     command: 'key';
+    displayId?: number;
     action: 'down' | 'up';
     keyCode: number;
     metaState: number;
@@ -122,6 +141,7 @@ export interface KeyEventData {
 
 export interface ScrollEventData {
     command: 'scroll';
+    displayId?: number;
     x: number;
     y: number;
     deltaX: number;
@@ -132,6 +152,7 @@ export interface ScrollEventData {
 
 export interface PasteEventData {
     command: 'paste';
+    displayId?: number;
     text: string;
 }
 
@@ -139,39 +160,47 @@ export interface ScrcpySettings {
     maxSize?: number;
     maxFps?: number;
     videoBitRate?: number;
+    displayIds?: number[];
 }
+
+/** Tools docked in the mirror toolbar; the rest fall back into the More panel. */
+export type MirrorToolId = 'apk' | 'files' | 'logcat' | 'shell';
 
 export type WebviewMessage =
     | { command: 'start'; settings?: ScrcpySettings }
     | { command: 'stop' }
     | { command: 'ready' }
-    | { command: 'home' }
-    | { command: 'back' }
-    | { command: 'app-switch' }
+    | { command: 'home'; displayId?: number }
+    | { command: 'back'; displayId?: number }
+    | { command: 'app-switch'; displayId?: number }
     | { command: 'screenshot' }
     // Result of writing a captured screenshot to the clipboard. Only the webview
     // can do that write, so only the webview knows whether it worked.
     | { command: 'screenshot-copied'; success: boolean; error?: string }
     | { command: 'open-file-manager' }
+    | { command: 'open-logcat' }
     | { command: 'open-shell-logs' }
     | { command: 'volume-up' }
     | { command: 'volume-down' }
     | { command: 'lock-screen' }
     | { command: 'open-camera' }
-    | { command: 'screen-power-toggle'; screenOff: boolean }
+    | { command: 'get-displays'; deviceId?: string | null }
+    | { command: 'set-displays'; displayIds?: number[] }
+    | { command: 'open-in-new-window'; snapshot?: MirrorSessionSnapshot }
+    | { command: 'screen-power-toggle'; screenOff: boolean; displayId?: number }
     | { command: 'show-touches'; enabled: boolean }
     | { command: 'stay-awake'; enabled: boolean }
     | { command: 'dark-mode'; enabled: boolean }
     | { command: 'set-persistent-mirroring'; enabled: boolean }
     | { command: 'pick-apk-files' }
-    | { command: 'install-apk'; files?: string[] }
+    | { command: 'install-apk'; files?: string[]; flags?: string[] }
     // The decoder needs an IDR: it just (re)configured, and every keyframe carries
     // the SPS+PPS it needs. Without this it would wait for the encoder's next
     // scheduled keyframe, which is seconds away.
-    | { command: 'video-request-keyframe' }
+    | { command: 'video-request-keyframe'; displayId?: number }
     // The decode queue is running deep, or shallow again. Only the webview can see
     // this; while saturated the extension forwards keyframes and nothing else.
-    | { command: 'video-backpressure'; saturated: boolean }
+    | { command: 'video-backpressure'; saturated: boolean; displayId?: number }
     | { command: 'get-device-info' }
     | { command: 'get-device-list' }
     | { command: 'select-device'; deviceId: string }
@@ -209,9 +238,15 @@ export type ExtensionMessage =
     | { type: 'connecting' }
     | { type: 'connected' }
     | { type: 'disconnected' }
-    | { type: 'video-config'; data: ArrayBuffer } // SPS+PPS, Annex-B
-    | { type: 'video'; k: 0 | 1; pts: number; data: ArrayBuffer } // exactly one access unit
-    | { type: 'video-reset' } // discard decoder state and resync on the next keyframe
+    | { type: 'display-list'; displays: DisplayInfo[] }
+    | { type: 'restore-state'; snapshot: MirrorSessionSnapshot }
+    | { type: 'display-connected'; displayId: number }
+    | { type: 'display-disconnected'; displayId: number }
+    | { type: 'video-config'; displayId: number; data: ArrayBuffer } // SPS+PPS, Annex-B
+    // Exactly one access unit, tagged with the display it belongs to.
+    | { type: 'video'; displayId: number; k: 0 | 1; pts: number; data: ArrayBuffer }
+    // Discard one decoder's state and resync on its next keyframe.
+    | { type: 'video-reset'; displayId: number }
     | { type: 'error'; message: string }
     | { type: 'screenshot-data'; data: ArrayBuffer } // PNG bytes, for the clipboard
     // The capture itself failed. The extension has already shown the error; this

@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { l10n } from 'vscode';
 import { AdbCommandRunner } from './AdbCommandRunner';
 
 export interface ShellCommandResult {
@@ -120,131 +121,137 @@ export class AdbShellService {
             // Device Info
             {
                 id: 'device-info',
-                label: 'Device Info',
+                label: l10n.t('Device Info'),
                 icon: 'smartphone',
                 command:
                     'getprop ro.product.model && getprop ro.build.version.release && getprop ro.build.version.sdk',
-                description: 'Get device model, Android version, and SDK',
+                description: l10n.t('Get device model, Android version, and SDK'),
                 category: 'info',
             },
             {
                 id: 'battery-info',
-                label: 'Battery Status',
+                label: l10n.t('Battery Status'),
                 icon: 'battery',
                 command: 'dumpsys battery',
-                description: 'Detailed battery information',
+                description: l10n.t('Detailed battery information'),
                 category: 'info',
             },
             {
                 id: 'memory-info',
-                label: 'Memory Usage',
+                label: l10n.t('Memory Usage'),
                 icon: 'memory',
                 command: 'cat /proc/meminfo | head -10',
-                description: 'RAM usage information',
+                description: l10n.t('RAM usage information'),
                 category: 'info',
             },
             {
                 id: 'storage-info',
-                label: 'Storage',
+                label: l10n.t('Storage'),
                 icon: 'hard-drive',
                 command: 'df -h /data /sdcard',
-                description: 'Storage usage information',
+                description: l10n.t('Storage usage information'),
                 category: 'info',
             },
 
             // App Management
             {
                 id: 'list-apps',
-                label: 'List Apps',
+                label: l10n.t('List Apps'),
                 icon: 'package',
                 command: 'pm list packages -3',
-                description: 'List all third-party installed apps',
+                description: l10n.t('List all third-party installed apps'),
                 category: 'app',
             },
             {
                 id: 'running-apps',
-                label: 'Running Apps',
+                label: l10n.t('Running Apps'),
                 icon: 'activity',
                 command: 'dumpsys activity recents | grep "Recent #" | head -10',
-                description: 'Show recently used apps',
+                description: l10n.t('Show recently used apps'),
                 category: 'app',
             },
             {
                 id: 'current-activity',
-                label: 'Current Activity',
+                label: l10n.t('Current Activity'),
                 icon: 'layout',
                 command: 'dumpsys activity activities | grep mResumedActivity',
-                description: 'Show current foreground activity',
+                description: l10n.t('Show current foreground activity'),
                 category: 'app',
             },
 
             // Network
             {
                 id: 'network-info',
-                label: 'Network Info',
+                label: l10n.t('Network Info'),
                 icon: 'wifi',
                 command: 'ip addr show wlan0 | grep inet',
-                description: 'WiFi IP address',
+                description: l10n.t('WiFi IP address'),
                 category: 'network',
             },
             {
                 id: 'wifi-status',
-                label: 'WiFi Status',
+                label: l10n.t('WiFi Status'),
                 icon: 'signal',
                 command: 'dumpsys wifi | grep "mWifiInfo"',
-                description: 'WiFi connection details',
+                description: l10n.t('WiFi connection details'),
                 category: 'network',
             },
 
             // System
             {
                 id: 'cpu-info',
-                label: 'CPU Usage',
+                label: l10n.t('CPU Usage'),
                 icon: 'cpu',
                 command: 'top -n 1 -b | head -15',
-                description: 'CPU usage snapshot',
+                description: l10n.t('CPU usage snapshot'),
                 category: 'system',
             },
             {
                 id: 'processes',
-                label: 'Processes',
+                label: l10n.t('Processes'),
                 icon: 'list',
                 command: 'ps -A | head -20',
-                description: 'List running processes',
+                description: l10n.t('List running processes'),
                 category: 'system',
             },
 
             // Debug
             {
                 id: 'layout-bounds',
-                label: 'Toggle Layout Bounds',
+                label: l10n.t('Toggle Layout Bounds'),
                 icon: 'grid',
                 command:
                     'CUR=$(getprop debug.layout 2>/dev/null); ' +
                     'if [ "$CUR" = "true" ]; then ' +
-                    '  setprop debug.layout false; echo "Layout bounds: OFF"; ' +
+                    '  setprop debug.layout false; echo "' +
+                    l10n.t('Layout bounds: OFF') +
+                    '"; ' +
                     'else ' +
-                    '  setprop debug.layout true; echo "Layout bounds: ON"; ' +
+                    '  setprop debug.layout true; echo "' +
+                    l10n.t('Layout bounds: ON') +
+                    '"; ' +
                     'fi; ' +
                     // Nudge system UI to reflect the change (best-effort; harmless if it fails)
                     'service call activity 1599295570 >/dev/null 2>&1 || true',
-                description: 'Show/hide layout bounds',
+                description: l10n.t('Show/hide layout bounds'),
                 category: 'debug',
             },
 
             // Media
             {
                 id: 'screenshot',
-                label: 'Screenshot',
+                label: l10n.t('Screenshot'),
                 icon: 'camera',
                 command:
-                    'screencap -p /sdcard/screenshot.png && echo "Saved to /sdcard/screenshot.png"',
-                description: 'Capture screenshot to device',
+                    'screencap -p /sdcard/screenshot.png && echo "' +
+                    l10n.t('Saved to /sdcard/screenshot.png') +
+                    '"',
+                description: l10n.t('Capture screenshot to device'),
                 category: 'media',
             },
             {
                 id: 'screen-record-start',
-                label: 'Start Recording',
+                label: l10n.t('Start Recording'),
                 icon: 'video',
                 command:
                     'OUT=/sdcard/recording.mp4; ' +
@@ -252,14 +259,18 @@ export class AdbShellService {
                     // Try to detach so the command returns immediately (so UI stays responsive)
                     '(nohup screenrecord --time-limit 180 "$OUT" >/dev/null 2>&1 & echo $! > "$PIDFILE") >/dev/null 2>&1 ' +
                     '|| (screenrecord --time-limit 180 "$OUT" >/dev/null 2>&1 & echo $! > "$PIDFILE"); ' +
-                    'echo "Recording started: $OUT"; ' +
-                    'echo "Tip: run Stop Recording to finish early."',
-                description: 'Start screen recording (3 min max)',
+                    'echo "' +
+                    l10n.t('Recording started: $OUT') +
+                    '"; ' +
+                    'echo "' +
+                    l10n.t('Tip: run Stop Recording to finish early.') +
+                    '"',
+                description: l10n.t('Start screen recording (3 min max)'),
                 category: 'media',
             },
             {
                 id: 'screen-record-stop',
-                label: 'Stop Recording',
+                label: l10n.t('Stop Recording'),
                 icon: 'square',
                 command:
                     'PIDFILE=/sdcard/.vscode-scrcpy-screenrecord.pid; ' +
@@ -270,8 +281,10 @@ export class AdbShellService {
                     'fi; ' +
                     // Fallbacks across Android toolsets (toybox/busybox/toolbox variants)
                     '(toybox pkill -2 screenrecord || pkill -2 screenrecord || killall -2 screenrecord) 2>/dev/null || true; ' +
-                    'echo "Stop signal sent to screenrecord."',
-                description: 'Stop screen recording (saves the file)',
+                    'echo "' +
+                    l10n.t('Stop signal sent to screenrecord.') +
+                    '"',
+                description: l10n.t('Stop screen recording (saves the file)'),
                 category: 'media',
             },
         ];
