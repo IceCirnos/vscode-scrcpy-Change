@@ -232,7 +232,9 @@ export class ScrcpyService {
             },
         });
 
-        await AdbScrcpyClient.pushServer(adb, serverStream);
+        // The library defaults to its own hardcoded path. Pass the fork path so
+        // the pushed file and the path used by start()/getDisplays() match.
+        await AdbScrcpyClient.pushServer(adb, serverStream, SERVER_PATH);
     }
 
     private createOptions(displayId: number): AdbScrcpyOptions3_3_3<true> {
