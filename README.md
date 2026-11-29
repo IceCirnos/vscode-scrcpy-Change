@@ -1,290 +1,430 @@
 # VS Code Scrcpy
 
-Mirror your Android device screen directly in VS Code — with full touch control, file management, and ADB tools built-in.
+在 VS Code 中直接镜像 Android 设备屏幕，内置触控操作、文件管理、ADB Shell、自定义命令和 Logcat 工具。
 
-![VS Code Scrcpy - Screen Mirroring](https://raw.githubusercontent.com/Aradhya1905/vscode-scrcpy/main/images/hero-screenshot.jpg)
-
----
-
-## Screenshots
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/Aradhya1905/vscode-scrcpy/main/images/screen-mirror.jpg" alt="Screen Mirroring" />
-  <br />
-  <b>Screen Mirroring</b>
-  <br />
-  <sub>Real-time device display with touch controls</sub>
-</p>
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/Aradhya1905/vscode-scrcpy/main/images/MoreOptions.jpg" alt="More Options" />
-  <br />
-  <b>APK Installer,ADB logcat and Shell</b>
-  <br />
-  <sub>Drag and drop APKs,view ADB logs.</sub>
-</p>
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/Aradhya1905/vscode-scrcpy/main/images/device-controls.jpg" alt="Device Controls" />
-  <br />
-  <b>Device Controls</b>
-  <br />
-  <sub>Navigation, volume, and quick actions</sub>
-</p>
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/Aradhya1905/vscode-scrcpy/main/images/settings.jpg" alt="Settings" />
-  <br />
-  <b>Settings</b>
-  <br />
-  <sub>Configure quality, FPS, and bitrate</sub>
-</p>
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/Aradhya1905/vscode-scrcpy/main/images/file-manager.jpg" alt="File Manager" />
-  <br />
-  <b>File Manager</b>
-  <br />
-  <sub>Browse and manage device files</sub>
-</p>
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/Aradhya1905/vscode-scrcpy/main/images/adb-shell.jpg" alt="ADB Shell & Commands" />
-  <br />
-  <b>ADB Shell & Commands</b>
-  <br />
-  <sub>Run commands with quick access presets</sub>
-</p>
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/Aradhya1905/vscode-scrcpy/main/images/logcat.jpg" alt="Logcat Viewer" />
-  <br />
-  <b>Logcat Viewer</b>
-  <br />
-  <sub>Filter logs by package and level</sub>
-</p>
+![VS Code Scrcpy - 屏幕镜像](https://raw.githubusercontent.com/Aradhya1905/vscode-scrcpy/main/images/hero-screenshot.jpg)
 
 ---
 
-## Features
+## 截图
 
-### Real-Time Screen Mirroring
-Mirror your Android device screen directly in VS Code's sidebar or as a floating panel. Watch your app render in real-time while you code.
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Aradhya1905/vscode-scrcpy/main/images/screen-mirror.jpg" alt="屏幕镜像" />
+  <br />
+  <b>屏幕镜像</b>
+  <br />
+  <sub>实时设备画面与触控操作</sub>
+</p>
 
-- H.264 video streaming
-- Up to 60 FPS with configurable resolution
-- Touch input support — interact with your device using your mouse
-- Hardware-accelerated WebGL rendering
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Aradhya1905/vscode-scrcpy/main/images/MoreOptions.jpg" alt="更多选项" />
+  <br />
+  <b>APK 安装器、ADB Logcat 与 Shell</b>
+  <br />
+  <sub>拖放安装 APK，查看 ADB 日志。</sub>
+</p>
 
-### Device Control Panel
-- **Navigation buttons** — Home, Back, App Switcher
-- **Volume controls** — Up and Down
-- **Screen controls** — Lock screen, toggle power
-- **Quick actions** — Launch camera, take screenshots
-- **Developer options** — Toggle show touches, layout bounds
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Aradhya1905/vscode-scrcpy/main/images/device-controls.jpg" alt="设备控制" />
+  <br />
+  <b>设备控制</b>
+  <br />
+  <sub>导航、音量与快捷操作</sub>
+</p>
 
-### File Manager
-Browse and manage your device's filesystem:
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Aradhya1905/vscode-scrcpy/main/images/settings.jpg" alt="设置" />
+  <br />
+  <b>设置</b>
+  <br />
+  <sub>配置画质、帧率和码率</sub>
+</p>
 
-- Navigate directories with an intuitive UI
-- Pull files from device to your computer
-- Delete files and folders
-- Open files with your default system app
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Aradhya1905/vscode-scrcpy/main/images/file-manager.jpg" alt="文件管理器" />
+  <br />
+  <b>文件管理器</b>
+  <br />
+  <sub>浏览和管理设备文件</sub>
+</p>
 
-### ADB Shell & Logs
-Execute shell commands and monitor logs:
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Aradhya1905/vscode-scrcpy/main/images/adb-shell.jpg" alt="ADB Shell 与命令" />
+  <br />
+  <b>ADB Shell 与自定义命令</b>
+  <br />
+  <sub>运行命令、编辑 JSONC 指令并实时查看输出</sub>
+</p>
 
-- **Interactive shell** — Run any ADB command
-- **Command history** — Persisted across sessions
-- **quick commands** — One-click access to common operations
-
-### Logcat Viewer
-Monitor your ADB logs:
-
-- **Package filtering** — Focus on your app's logs
-- **Log level filtering** — Verbose, Debug, Info, Warning, Error, Fatal
-- **Crash detection** — Automatic stack trace grouping and highlighting
-- **Multiple buffers** — Main, System, Crash, Events
-
-### App Management
-Manage installed applications:
-
-- View all installed 3rd party packages
-- Access recent apps quickly
-
-### APK Installation
-Install apps with ease:
-
-- Drag-and-drop APK installation
-- Support for split APKs
-- Installation progress tracking
-
-### Device Information
-Monitor your device status:
-
-- Battery level and charging status
-- Network connectivity and signal strength
-- Storage usage
-- Device model and Android version
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Aradhya1905/vscode-scrcpy/main/images/logcat.jpg" alt="Logcat 查看器" />
+  <br />
+  <b>Logcat 查看器</b>
+  <br />
+  <sub>按包名和日志级别过滤</sub>
+</p>
 
 ---
 
-## Quick Commands
+## 功能特性
 
-Access built-in shell commands with one click:
+### 实时屏幕镜像
 
-| Category | Commands |
-|----------|----------|
-| **Device Info** | Get model, Android version, SDK version |
-| **Apps** | List packages, get app paths, clear app data |
-| **Activities** | Start activities, force stop apps, send broadcasts |
-| **System** | Battery info, memory info, window info |
-| **Settings** | Get/put system, secure, and global settings |
-| **Input** | Simulate taps, swipes, text input, key events |
-| **Media** | Screenshot, screen recording |
-| **Developer** | Layout bounds, show touches, GPU rendering |
-| **Network** | Network status, IP address, interface config |
+在 VS Code 侧边栏或浮动面板中直接镜像 Android 设备屏幕，一边写代码一边实时查看应用渲染效果。
+
+- H.264 视频流
+- 最高 60 FPS，分辨率和码率可调
+- 支持鼠标触控操作设备
+- WebGL 硬件加速渲染
+- **多显示屏镜像**：自动检测已连接显示器，可同时镜像多个屏幕，并支持自适应网格布局和拆分方向
+- 镜像窗口可移动到独立 VS Code 窗口；右键视频画面可向当前聚焦显示屏发送返回键
+- 导航、电源和屏幕电源命令会跟随当前激活的显示屏
+
+### 设备控制面板
+
+- **导航按键**：Home、返回、最近任务
+- **音量控制**：音量加、音量减
+- **屏幕控制**：锁屏、开关屏幕
+- **快捷操作**：启动相机、截图
+- **开发者选项**：显示触摸点、显示布局边界
+
+### 文件管理器
+
+浏览并管理设备文件系统：
+
+- 通过直观界面浏览目录
+- 从设备拉取文件到电脑
+- 删除文件和文件夹
+- 使用系统默认应用打开文件
+
+### ADB Shell 与自定义命令
+
+执行命令并查看输出：
+
+- **两种执行方式**：普通 `adb shell` 命令，以及“在 adb shell 内运行”模式。后者把命令文本写入一次性 `adb -s <device> shell -T` 进程的标准输入，避免 Windows cmd / PowerShell 改写引号、重定向和转义字符
+- **命令历史**：跨会话保留
+- **实时输出与手动停止**：长时间运行的命令（例如 `logcat`、`top`）会持续刷新 stdout/stderr；点击“停止”会终止进程，并保留停止前已捕获的全部输出，结果标记为“已停止”，退出码为 `130`
+- **自定义命令**：原快捷指令已迁移为可编辑的 JSONC 命令，支持分类、导入导出、`{{变量}}` 输入提示、数组 argv + 设备端 POSIX 转义
+- **历史记录与命令建议**：Shell 输入框支持上下键浏览历史，并按前缀给出命令建议
+
+详细配置见下方 [自定义 Shell 命令](#自定义-shell-命令)。
+
+### Logcat 查看器
+
+通过独立的 ADB Logcat 工具监控日志（Shell 页面已移除 Logcat 流，避免高日志量导致页面卡住）：
+
+- **包名过滤**：只看目标应用的日志
+- **级别过滤**：Verbose、Debug、Info、Warning、Error、Fatal
+- **崩溃检测**：自动分组并高亮堆栈
+- **多缓冲区**：Main、System、Crash、Events
+- 高频日志采用批处理与节流，并带有独立的上限缓冲和匹配计数
+- 支持原始日志开关，可查看未经格式化的 adb 原始行
+- 自动滚动由状态栏按钮单独控制，手动滚动不会被日志突发悄悄关闭
+
+### 应用管理
+
+- 查看已安装的第三方应用包
+- 快速访问最近运行的应用
+
+### APK 安装
+
+- 拖放安装 APK
+- 支持拆分 APK
+- 显示安装进度
+- 可选安装参数：`-r`、`-d`、`-t`、`-g`，默认全部勾选；只会传递实际勾选的开关
+
+### 设备信息
+
+- 电池电量和充电状态
+- 网络连接类型和信号强度
+- 存储空间使用情况
+- 设备型号和 Android 版本
+
+### 界面语言
+
+界面跟随 `vscode.env.language`：`zh-*` 使用简体中文，其他语言使用英文。主机端字符串使用 `vscode.l10n.t()`，Webview 使用内置 i18n 模块。
 
 ---
 
-## Requirements
+## 自定义 Shell 命令
 
-- **VS Code** 1.85.0 or higher
-- **ADB** (Android Debug Bridge) in your PATH
-- **Android device** with USB debugging enabled and necessary permissions.
+自定义命令保存在 JSONC 文件中。**第一次打开 ADB Shell 页面时**，扩展会把原有快捷指令写入该文件作为初始命令。
+
+### 文件位置
+
+- 打开了工作区文件夹：
+
+    ```text
+    <工作区根目录>\.vscode\scrcpy-shell-commands.jsonc
+    ```
+
+- 没有打开工作区文件夹：
+
+    ```text
+    <VS Code 用户目录>\globalStorage\<publisher.extension>\scrcpy-shell-commands.jsonc
+    ```
+
+    例如 Windows 上的 VS Code 通常为：
+
+    ```text
+    %APPDATA%\Code\User\globalStorage\karthikaradhya.vscode-scrcpy\scrcpy-shell-commands.jsonc
+    ```
+
+工作区文件是项目里的普通文件，**卸载插件不会删除它**。globalStorage 中的文件由 VS Code 按扩展隔离管理，卸载行为取决于 VS Code 版本；重要配置请使用页面上的 **导出** 按钮备份。
+
+删除配置文件后，文件监听会触发重新加载，并再次把内置快捷指令写入文件；JSONC 格式错误时页面会显示错误，但不会覆盖你的文件。
+
+### 命令结构
+
+```jsonc
+{
+    "commands": [
+        {
+            "id": "get-prop",
+            "label": "读取系统属性",
+            "description": "查询指定的 Android 系统属性",
+            "category": "示例",
+            "command": ["getprop", "{{property}}"],
+            "variables": [
+                {
+                    "name": "property",
+                    "prompt": "请输入属性名",
+                    "placeHolder": "ro.product.model",
+                },
+            ],
+        },
+    ],
+}
+```
+
+| 字段          | 说明                                                             |
+| ------------- | ---------------------------------------------------------------- |
+| `id`          | 命令唯一标识；导入时按该字段合并                                 |
+| `label`       | 按钮显示名称                                                     |
+| `description` | 按钮提示文字                                                     |
+| `category`    | 自由填写的分类名称，页面按该字段分组                             |
+| `command`     | 字符串或字符串数组，详见下方说明                                 |
+| `variables`   | 可选；为 `{{name}}` 变量配置输入框提示、占位符、默认值和密码模式 |
+
+### 两种命令形式
+
+**数组形式（默认推荐）**：每个元素是一个独立 argv 参数，会在设备端逐个做 POSIX 单引号转义，避免空格、引号在 Windows cmd / PowerShell 或设备 shell 中被重新解释。
+
+```jsonc
+"command": ["input", "text", "{{message}}"]
+```
+
+注意：`"input text"` 必须拆成 `"input"` 和 `"text"` 两个元素，否则设备会尝试执行一个名为 `input text` 的程序。
+
+**字符串形式**：原样交给设备 shell，适用于 `|`、`&&`、`;` 等 shell 操作符。
+
+```jsonc
+"command": "adb shell dumpsys package com.example.app | grep version"
+```
+
+`adb -s <id> shell ...` 前缀写不写都行，扩展会自动剥离。Android 设备没有 Windows 的 `findstr`，请使用设备自带的 `grep`，例如：
+
+```jsonc
+"command": "getprop | grep -i ro.product"
+```
+
+字符串形式不会做 POSIX 转义，适合包名、属性名等不含空格和引号的值。
+
+### 变量输入
+
+命令中的 `{{name}}` 会在点击按钮后按**从左到右首次出现的顺序**依次弹出 VS Code 输入框。取消任意一个输入框会中止整条命令，不会执行。
+
+每个变量可以在 `variables` 中配置：
+
+- `prompt`：输入框上方的说明文字
+- `placeHolder`：占位提示
+- `defaultValue`：默认值
+- `password`：是否作为密码输入
+
+### 页面操作
+
+Shell 页面提供以下配置按钮：
+
+- **+ 新建**：追加一条命令模板并打开 JSONC 文件
+- **编辑 JSONC**：打开配置文件
+- **导入**：从另一个 JSONC 文件合并命令（按 `id` 覆盖或新增）
+- **导出**：把当前命令保存到指定文件
 
 ---
 
-## Installation
+## 环境要求
 
-### From Source
+- **VS Code** 1.85.0 或更高版本
+- **ADB**（Android Debug Bridge）已加入 `PATH`
+- **Android 设备**，已开启 USB 调试并授予必要权限
+
+---
+
+## 安装
+
+### 从源码安装
 
 ```bash
-# Clone the repository
+# 克隆仓库
 git clone https://github.com/Aradhya1905/vscode-scrcpy.git
 cd vscode-scrcpy
 
-# Install all dependencies
+# 安装全部依赖（扩展和 webview-ui 是两个独立的 npm 根目录）
 npm run install:all
 
-# Compile the extension
+# 编译扩展和 Webview
 npm run compile
 
-# Press F5 in VS Code to launch the extension
+# 在 VS Code 中按 F5 启动扩展开发宿主
+```
+
+也可以直接安装发布包：
+
+```powershell
+code --install-extension "vscode-scrcpy-1.3.0.vsix" --force
 ```
 
 ---
 
-## Usage
+## 使用
 
-1. **Connect your Android device** via USB (or wirelessly via ADB)
-2. **Enable USB debugging** on your device (Developer options)
-3. **Grant USB debugging permission** on your device when prompted (tap **Allow** / **Always allow from this computer**)
-4. **Click the mobile device icon** in the VS Code activity bar
-5. **Select your device** from the dropdown
-6. **Start mirroring** — your device screen appears in VS Code!
+1. 通过 USB（或 ADB 无线方式）**连接 Android 设备**
+2. 在设备的开发者选项中**开启 USB 调试**
+3. 设备弹出提示时**允许 USB 调试**（建议勾选“始终允许使用这台计算机进行调试”）
+4. 点击 VS Code 活动栏中的**移动设备图标**
+5. 在下拉列表中**选择设备**
+6. **开始镜像** —— 设备画面会出现在 VS Code 中
 
-### Commands
+### 命令面板
 
-Open the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`) and type:
+打开命令面板（`Ctrl+Shift+P` / `Cmd+Shift+P`）并输入：
 
-| Command | Description |
-|---------|-------------|
-| `Scrcpy: Start Screen Mirror` | Begin mirroring your device |
-| `Scrcpy: Stop Screen Mirror` | Stop the mirroring session |
-| `Scrcpy: Open File Manager` | Browse device filesystem |
-| `Scrcpy: Open ADB Shell & Logs` | Access shell and logcat |
+| 命令                                | 说明                        |
+| ----------------------------------- | --------------------------- |
+| `Scrcpy: Start Screen Mirror`       | 开始屏幕镜像                |
+| `Scrcpy: Stop Screen Mirror`        | 停止镜像会话                |
+| `Scrcpy: Open File Manager`         | 浏览设备文件系统            |
+| `Scrcpy: Open ADB Shell`            | 打开 Shell 和自定义命令页面 |
+| `Scrcpy: Open Logcat`               | 打开 Logcat 查看器          |
+| `Scrcpy: Open Mirror in New Window` | 在独立窗口打开镜像          |
 
 ---
 
-## Troubleshooting
+## 常见问题
 
-| Symptom | Cause | Fix |
-|---------|-------|-----|
-| `unauthorized` next to your device in `adb devices` | The device has not accepted this computer's debugging key | Unlock the device and tap **Allow** on the "Allow USB debugging" prompt. Tick *Always allow from this computer* to make it stick. |
-| No device listed at all | USB debugging off, a charge-only cable, or a driver issue | Enable **USB debugging** in Developer options, try another cable/port, and re-plug the device. |
-| `adb` not found | Android platform-tools missing from `PATH` | Install platform-tools and make sure `adb` runs in a fresh terminal. |
-| Device listed but mirroring never starts | A stale adb server, or another scrcpy/Android Studio session holding the device | `adb kill-server && adb start-server`, then close any other tool using the device. |
-| Stream drops after a while | The device slept or was unplugged | Wake the device and start mirroring again; **Stay awake** in the More panel keeps it up while charging. |
+| 现象                                      | 原因                                     | 处理                                                                                  |
+| ----------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------- |
+| `adb devices` 中设备显示为 `unauthorized` | 设备尚未接受此电脑的调试密钥             | 解锁设备，在“允许 USB 调试”提示上点击**允许**，并勾选“始终允许使用这台计算机进行调试” |
+| 完全没有设备列表                          | USB 调试未开启、数据线只能充电或驱动异常 | 开启**USB 调试**，换一根数据线或接口并重新插拔                                        |
+| 找不到 `adb`                              | Android platform-tools 未加入 `PATH`     | 安装 platform-tools，并确认新开的终端中能运行 `adb`                                   |
+| 设备已列出但镜像始终不启动                | adb server 状态异常，或其他工具占用设备  | 执行 `adb kill-server && adb start-server`，并关闭其他占用设备的工具                  |
+| 画面运行一段时间后断开                    | 设备休眠或被拔下                         | 唤醒设备并重新开始镜像；更多面板中的 **Stay awake** 可在充电时保持唤醒                |
+| Shell 命令一直运行不结束                  | 命令本身是长期任务，如 `logcat`、`top`   | 点击运行按钮旁的**停止**按钮；已输出的内容会保留                                      |
+| `input text` 自定义命令不生效             | 数组里把 `"input text"` 写成了单个元素   | 拆成 `"input"` 和 `"text"` 两个元素                                                   |
 
-Useful commands:
+常用命令：
 
 ```bash
-adb devices -l          # what the adb server can actually see
-adb kill-server         # restart the host daemon
+adb devices -l          # 查看 adb server 实际能识别的设备
+adb kill-server         # 重启主机端 adb 守护进程
 adb start-server
 ```
 
 ---
 
-## Development
+## 开发
 
 ```bash
-# Install dependencies
+# 安装依赖
 npm run install:all
 
-# Compile everything
+# 类型检查（仅检查扩展 src/）
+npm run typecheck
+
+# 编译 Webview（会同时做类型检查和 Vite 构建）
+npm run compile:webview
+
+# 编译扩展 + Webview
 npm run compile
 
-# Watch for changes (extension)
+# 监听变更（扩展）
 npm run watch
 
-# Watch for changes (webview UI)
+# 监听变更（Webview UI）
 npm run watch:webview
 
-# Lint code
+# 编译并启动扩展开发宿主
+npm run dev
+
+# 启动并附加调试器到 9229 端口
+npm run debug
+
+# Lint
 npm run lint
 
-# Format code
+# 格式检查 / 格式化
+npm run format:check
 npm run format
+
+# 完整发布构建：清理产物、类型检查、压缩打包、构建 Webview、生成 VSIX
+npm run build
 ```
 
-### Project Structure
+`npm run dev` 和 `npm run debug` 默认使用 `code` 命令；如需使用 Cursor，可设置 `VSCODE_CLI=cursor`。`npm run debug` 的调试端口可用 `DEBUG_PORT` 覆盖。
 
-```
+目前没有测试脚本，也没有 CI 配置；提交前请手动运行类型检查、Lint 和格式检查。
+
+### 项目结构
+
+```text
 vscode-scrcpy/
-├── src/                    # Extension source code
-│   ├── extension.ts        # Extension entry point
-│   ├── services/           # Core services (ADB, Scrcpy, Device management)
-│   └── views/              # Webview panels and views
-├── webview-ui/             # React-based UI
+├── src/                       # 扩展源码
+│   ├── extension.ts           # 扩展入口
+│   ├── services/              # ADB、Scrcpy、设备管理和 Shell 命令配置服务
+│   ├── panels/                # Shell、Logcat、文件管理等 Webview 面板
+│   └── views/                 # 侧边栏视图
+├── webview-ui/                # React Webview UI（独立 npm 根目录）
 │   └── src/
-│       ├── apps/           # Main application components
-│       ├── components/     # Reusable UI components
-│       └── hooks/          # Custom React hooks
-└── out/                    # Compiled extension
+│       ├── apps/              # 主要应用页面
+│       ├── components/        # 可复用组件
+│       ├── hooks/             # React hooks
+│       ├── i18n/              # Webview 本地化
+│       └── styles/            # 样式
+├── media/build/               # Webview 构建产物
+└── dist/extension.js          # 实际发布的扩展入口（由 esbuild 生成）
 ```
 
----
-
-## Tech Stack
-
-- **Extension**: TypeScript, VS Code Extension API
-- **UI**: React 18, Vite, Lucide Icons
-- **ADB Integration**: [@yume-chan/adb](https://github.com/yume-chan/ya-webadb)
-- **Scrcpy Protocol**: [@yume-chan/scrcpy](https://github.com/yume-chan/ya-webadb)
-- **Video Decoding**: H.264, WebGL Canvas
+根目录 `tsconfig.json` 的 `out/` 目录不是发布产物；发布入口是 `dist/extension.js`。
 
 ---
 
-## Acknowledgments
+## 技术栈
 
-- [Scrcpy](https://github.com/Genymobile/scrcpy) — The incredible tool that makes this possible
-- [@yume-chan](https://github.com/yume-chan/ya-webadb) — The TypeScript implementations of ADB and Scrcpy protocols made it possible to bring native Android screen mirroring directly into VS Code.
+- **扩展**：TypeScript、VS Code Extension API
+- **UI**：React 18、Vite、Lucide Icons
+- **ADB 集成**：[@yume-chan/adb](https://github.com/yume-chan/ya-webadb)
+- **Scrcpy 协议**：[@yume-chan/scrcpy](https://github.com/yume-chan/ya-webadb)
+- **视频解码**：H.264、WebGL Canvas
 
 ---
 
-## License
+## 致谢
+
+- [Scrcpy](https://github.com/Genymobile/scrcpy) —— 让这一切成为可能的出色工具
+- [@yume-chan](https://github.com/yume-chan/ya-webadb) —— ADB 与 Scrcpy 协议的 TypeScript 实现，使原生 Android 屏幕镜像得以直接进入 VS Code
+
+---
+
+## 许可证
 
 MIT
 
 ---
 
-## Contributing
+## 贡献
 
-Contributions are welcome! Feel free to:
+欢迎贡献！你可以：
 
-- Report bugs
-- Suggest features
-- Submit pull requests
-
+- 报告问题
+- 提出功能建议
+- 提交 Pull Request
