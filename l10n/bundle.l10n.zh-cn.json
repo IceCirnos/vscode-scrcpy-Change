@@ -1,7 +1,9 @@
 {
     "ADB Logcat": "ADB Logcat",
+    "ADB Shell": "ADB Shell",
     "ADB Shell & Logs": "ADB Shell 与日志",
     "ADB command error: {0}": "ADB 命令错误：{0}",
+    "ADB shell stdin is unavailable": "无法写入 ADB Shell 标准输入",
     "ADB command failed": "ADB 命令失败",
     "ADB command timed out after {0}ms: {1}": "ADB 命令超时（{0} 毫秒）：{1}",
     "ADB error: {0}": "ADB 错误：{0}",

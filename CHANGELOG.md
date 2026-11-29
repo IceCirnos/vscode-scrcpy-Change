@@ -28,6 +28,19 @@ APK installation now exposes the standard adb switches as a multi-select.
   default. Only the checked flags are passed to `adb install` / `adb install-multiple`.
 - Host-side flag validation keeps the install command restricted to those four switches.
 
+### 🐚 ADB Shell
+
+- Added an opt-in "Run inside adb shell" toggle. When enabled, the command text is
+  written to the stdin of a one-shot `adb -s <device> shell -T` process instead of
+  being passed as an adb argv element, so cmd/PowerShell cannot rewrite quotes,
+  redirection, or escape characters before the device shell sees them.
+- This mode is still one-shot per command: it does not preserve `cd`, variables, or
+  environment between runs.
+- Removed the Logcat stream from the ADB Shell page to avoid the page stalling on
+  high-volume logs; use the dedicated ADB Logcat tool instead.
+- Shell input and its output now sit together near the top of the page, with history
+  and quick commands below them.
+
 ### 📄 Logcat
 
 - High-volume logs are batched and throttled, with separate capped buffers and

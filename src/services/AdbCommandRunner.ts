@@ -114,6 +114,17 @@ export class AdbCommandRunner {
     }
 
     /**
+     * Runs a command by opening `adb -s <device> shell -T` and writing the text to
+     * its stdin. Unlike `shellDetailed`, the command text is never an argv element,
+     * so no host shell (cmd/PowerShell) or adb CLI argument joining can rewrite
+     * quotes, redirection or escape sequences. `-T` skips PTY allocation, which
+     * also keeps input echo out of the captured output.
+     */
+    static async shellInteractive(deviceId: string, command: string): Promise<AdbCommandResult> {
+        return this.spawnShellStdin(['-s', deviceId, 'shell', '-T'], command);
+    }
+
+    /**
      * Runs an adb subcommand that is not a device shell - `pull`, `install`,
      * `logcat -c`. These speak their own protocols on top of the connection rather
      * than opening a shell, so they always take the spawn path.
@@ -233,6 +244,87 @@ export class AdbCommandRunner {
             adb.on('error', (err) => {
                 finish(() => reject(new Error(l10n.t('ADB command error: {0}', err.message))));
             });
+        });
+    }
+
+    /**
+     * One-shot interactive shell: feed the exact command text to `adb shell`
+     * stdin and wait for a unique end marker printed by the device shell.
+     */
+    private static spawnShellStdin(
+        args: readonly string[],
+        command: string
+    ): Promise<AdbCommandResult> {
+        const token = `__VSCODE_SCRCPY_DONE_${Math.random().toString(36).slice(2)}_${Date.now()}__`;
+        // `(?:^|\r?\n)` also matches when the command's own output has no trailing
+        // newline, so `printf abc` cannot swallow the marker.
+        const marker = new RegExp(`(?:^|\\r?\\n)${token}:(\\d+)\\r?\\n`);
+
+        return new Promise((resolve, reject) => {
+            const adb = spawn(AdbPathResolver.getAdbCommand(), [...args], { windowsHide: true });
+            let stdout = '';
+            let stderr = '';
+            let settled = false;
+
+            const finish = (fn: () => void) => {
+                if (settled) {
+                    return;
+                }
+                settled = true;
+                try {
+                    adb.kill();
+                } catch {
+                    // The process may already have exited.
+                }
+                fn();
+            };
+
+            const checkMarker = () => {
+                const match = marker.exec(stdout);
+                if (!match) {
+                    return;
+                }
+                const clean = stdout
+                    .slice(0, match.index)
+                    .replace(/\r\n/g, '\n')
+                    .replace(/\n$/, '');
+                finish(() =>
+                    resolve({
+                        stdout: clean,
+                        stderr: stderr.replace(/\r\n/g, '\n').trim(),
+                        exitCode: Number(match[1]),
+                    })
+                );
+            };
+
+            adb.stdout.on('data', (data: Buffer) => {
+                stdout += data.toString();
+                checkMarker();
+            });
+            adb.stderr.on('data', (data: Buffer) => {
+                stderr += data.toString();
+            });
+            adb.on('close', (code) => {
+                finish(() =>
+                    resolve({
+                        stdout: stdout.replace(/\r\n/g, '\n').trim(),
+                        stderr: stderr.replace(/\r\n/g, '\n').trim(),
+                        exitCode: code ?? 0,
+                    })
+                );
+            });
+            adb.on('error', (err) => {
+                finish(() => reject(new Error(l10n.t('ADB command error: {0}', err.message))));
+            });
+
+            if (!adb.stdin) {
+                finish(() => reject(new Error(l10n.t('ADB shell stdin is unavailable'))));
+                return;
+            }
+            // A closed stdin must not turn into an unhandled EPIPE later.
+            adb.stdin.on('error', () => {});
+            adb.stdin.write(`${command}\necho ${token}:$?\n`);
+            adb.stdin.end();
         });
     }
 

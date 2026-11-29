@@ -49,6 +49,9 @@ export const zhApps: Record<string, string> = {
     Refresh: '刷新',
     Run: '运行',
     'Run a command to see stdout/stderr here.': '运行命令后，标准输出/标准错误将显示在这里。',
+    'Run after entering adb shell (avoids host escaping issues)':
+        '进入 adb shell 后再运行（避免宿主转义字符影响）',
+    'Run inside adb shell': '在 adb shell 内运行',
     'Run shell commands, take screenshots, record screen, and more':
         '运行 Shell 命令、截图、录屏等更多操作',
     Running: '运行中',

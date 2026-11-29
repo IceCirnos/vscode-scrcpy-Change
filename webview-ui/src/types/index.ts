@@ -213,7 +213,7 @@ export type WebviewMessage =
     | { command: 'get-debug-apps'; refresh?: boolean }
     | { command: 'launch-app'; packageName: string }
     // Shell & Logs
-    | { command: 'shell-execute'; shellCommand: string }
+    | { command: 'shell-execute'; shellCommand: string; interactive?: boolean }
     | { command: 'shell-get-quick-commands' }
     | { command: 'shell-get-history' }
     | { command: 'shell-clear-history' }

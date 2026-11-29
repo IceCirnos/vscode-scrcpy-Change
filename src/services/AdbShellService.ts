@@ -31,13 +31,19 @@ export class AdbShellService {
      * Execute an ADB shell command on the device.
      * Note: command is executed within the device shell context.
      */
-    async executeCommand(deviceId: string, command: string): Promise<ShellCommandResult> {
+    async executeCommand(
+        deviceId: string,
+        command: string,
+        interactive = false
+    ): Promise<ShellCommandResult> {
         const startTime = Date.now();
         const sanitizedCommand = this.sanitizeCommand(command);
 
         // Deliberately unbounded, as before: these are user-typed commands, and
         // `top`, `screenrecord` and friends are expected to take their time.
-        const result = await AdbCommandRunner.shellDetailed(deviceId, [sanitizedCommand]);
+        const result = interactive
+            ? await AdbCommandRunner.shellInteractive(deviceId, sanitizedCommand)
+            : await AdbCommandRunner.shellDetailed(deviceId, [sanitizedCommand]);
         this.addToHistory(command);
 
         return {

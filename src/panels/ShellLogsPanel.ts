@@ -4,7 +4,6 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { webviewInitialState } from '../i18n';
 import { AdbShellService } from '../services/AdbShellService';
-import { AdbLogcatService } from '../services/AdbLogcatService';
 import { DeviceManager } from '../services/DeviceManager';
 
 export class ShellLogsPanel {
@@ -17,7 +16,6 @@ export class ShellLogsPanel {
     private _disposables: vscode.Disposable[] = [];
 
     private _shellService: AdbShellService;
-    private _logcatService: AdbLogcatService;
     private _deviceManager: DeviceManager;
 
     private _currentDeviceId: string | null = null;
@@ -34,7 +32,7 @@ export class ShellLogsPanel {
 
         const panel = vscode.window.createWebviewPanel(
             ShellLogsPanel.viewType,
-            l10n.t('ADB Shell & Logs'),
+            l10n.t('ADB Shell'),
             column || vscode.ViewColumn.One,
             {
                 enableScripts: true,
@@ -52,7 +50,6 @@ export class ShellLogsPanel {
         this._extensionUri = context.extensionUri;
 
         this._shellService = new AdbShellService(context);
-        this._logcatService = new AdbLogcatService(context);
 
         this._deviceManager = new DeviceManager(context, {
             onDeviceList: (devices) => {
@@ -63,35 +60,9 @@ export class ShellLogsPanel {
             },
         });
 
-        this._logcatService.onLogEntries((entries) => {
-            this._postMessage({ type: 'logcat-batch', entries });
-        });
-
-        this._logcatService.onCrash((crash) => {
-            this._postMessage({ type: 'crash-detected', crash });
-        });
-
-        this._logcatService.onError((error) => {
-            this._postMessage({ type: 'logcat-error', error });
-        });
-
         this._panel.webview.html = this._getHtmlForWebview();
 
         this._panel.onDidDispose(() => this.dispose(), null, this._disposables);
-
-        // A hidden panel renders nothing, so stop forwarding entries into it. The
-        // logcat process keeps running and the service buffers, so no lines are lost.
-        this._panel.onDidChangeViewState(
-            () => {
-                if (this._panel.visible) {
-                    this._logcatService.resume();
-                } else {
-                    this._logcatService.pause();
-                }
-            },
-            null,
-            this._disposables
-        );
 
         this._panel.webview.onDidReceiveMessage(
             async (message) => {
@@ -116,7 +87,7 @@ export class ShellLogsPanel {
 
             // Shell
             case 'shell-execute':
-                await this._executeShellCommand(message.shellCommand);
+                await this._executeShellCommand(message.shellCommand, message.interactive === true);
                 break;
             case 'shell-get-quick-commands':
                 this._sendQuickCommands();
@@ -130,27 +101,6 @@ export class ShellLogsPanel {
                 break;
             case 'shell-get-suggestions':
                 this._sendSuggestions(message.partial);
-                break;
-
-            // Logcat
-            case 'logcat-start':
-                await this._startLogcat(message);
-                break;
-            case 'logcat-stop':
-                this._logcatService.stopStreaming();
-                this._postMessage({ type: 'logcat-stopped' });
-                break;
-            case 'logcat-clear':
-                if (this._currentDeviceId) {
-                    await this._logcatService.clearLogs(this._currentDeviceId);
-                    this._postMessage({ type: 'logcat-cleared' });
-                }
-                break;
-            case 'logcat-get-apps':
-                await this._sendAppsList();
-                break;
-            case 'logcat-get-packages':
-                await this._sendPackagesList();
                 break;
         }
     }
@@ -174,15 +124,10 @@ export class ShellLogsPanel {
     private async _selectDevice(deviceId: string): Promise<void> {
         this._currentDeviceId = deviceId;
         await this._deviceManager.selectDevice(deviceId);
-
-        // Stop any existing logcat stream
-        this._logcatService.stopStreaming();
-        this._postMessage({ type: 'logcat-stopped' });
-
         this._postMessage({ type: 'device-selected', deviceId });
     }
 
-    private async _executeShellCommand(command: string): Promise<void> {
+    private async _executeShellCommand(command: string, interactive = false): Promise<void> {
         const safeCmd = typeof command === 'string' ? command : '';
 
         if (!this._currentDeviceId) {
@@ -200,7 +145,11 @@ export class ShellLogsPanel {
         }
 
         try {
-            const result = await this._shellService.executeCommand(this._currentDeviceId, safeCmd);
+            const result = await this._shellService.executeCommand(
+                this._currentDeviceId,
+                safeCmd,
+                interactive
+            );
             this._postMessage({ type: 'shell-output', result });
         } catch (error) {
             const msg = error instanceof Error ? error.message : String(error);
@@ -230,55 +179,6 @@ export class ShellLogsPanel {
     private _sendSuggestions(partial: string): void {
         const suggestions = this._shellService.getCommandSuggestions(partial || '');
         this._postMessage({ type: 'shell-suggestions', suggestions });
-    }
-
-    private async _startLogcat(options: any): Promise<void> {
-        if (!this._currentDeviceId) {
-            this._postMessage({ type: 'logcat-error', error: l10n.t('No device selected') });
-            return;
-        }
-
-        try {
-            await this._logcatService.startStreaming(this._currentDeviceId, {
-                packageName: options?.packageName,
-                logLevel: options?.logLevel,
-                buffers: options?.buffers || ['main', 'crash'],
-                clear: options?.clear,
-            });
-            // startStreaming() resets the paused flag; re-apply it if we are hidden.
-            if (!this._panel.visible) {
-                this._logcatService.pause();
-            }
-            this._postMessage({ type: 'logcat-started' });
-        } catch (error) {
-            const msg = error instanceof Error ? error.message : String(error);
-            this._postMessage({ type: 'logcat-error', error: msg });
-        }
-    }
-
-    private async _sendAppsList(): Promise<void> {
-        if (!this._currentDeviceId) return;
-        try {
-            const apps = await this._logcatService.getRunningApps(this._currentDeviceId);
-            this._postMessage({ type: 'logcat-apps', apps });
-        } catch (error) {
-            const msg = error instanceof Error ? error.message : String(error);
-            this._postMessage({ type: 'logcat-error', error: msg });
-        }
-    }
-
-    private async _sendPackagesList(): Promise<void> {
-        if (!this._currentDeviceId) return;
-        try {
-            const packages = await this._logcatService.getInstalledPackages(
-                this._currentDeviceId,
-                true
-            );
-            this._postMessage({ type: 'logcat-packages', packages });
-        } catch (error) {
-            const msg = error instanceof Error ? error.message : String(error);
-            this._postMessage({ type: 'logcat-error', error: msg });
-        }
     }
 
     private _postMessage(message: any): void {
@@ -311,8 +211,6 @@ export class ShellLogsPanel {
 
     public dispose(): void {
         ShellLogsPanel.currentPanel = undefined;
-
-        this._logcatService.dispose();
         this._panel.dispose();
 
         while (this._disposables.length) {

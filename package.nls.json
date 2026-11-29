@@ -4,7 +4,7 @@
     "command.startMirror": "Scrcpy: Start Screen Mirror",
     "command.stopMirror": "Scrcpy: Stop Screen Mirror",
     "command.openFileManager": "Scrcpy: Open File Manager",
-    "command.openShellLogs": "Scrcpy: Open ADB Shell & Logs",
+    "command.openShellLogs": "Scrcpy: Open ADB Shell",
     "command.openLogcat": "Scrcpy: Open Logcat",
     "command.openMirrorInNewWindow": "Scrcpy: Open Mirror in New Window",
     "viewContainer.title": "VS_Scrcpy",
