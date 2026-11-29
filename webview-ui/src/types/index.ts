@@ -59,15 +59,27 @@ export interface ShellCommandResult {
     stderr: string;
     exitCode: number;
     duration: number;
+    stopped?: boolean;
 }
 
-export interface QuickCommand {
+export interface ShellVariableConfig {
+    name: string;
+    prompt?: string;
+    placeHolder?: string;
+    defaultValue?: string;
+    password?: boolean;
+}
+
+/** A command from the JSONC config. {{name}} placeholders are prompted for in VS Code. */
+export interface CustomShellCommand {
     id: string;
     label: string;
-    icon: string;
-    command: string;
-    description: string;
-    category: 'info' | 'app' | 'system' | 'debug' | 'media' | 'network';
+    icon?: string;
+    /** Array = argv + POSIX quoting; string = raw device shell command. */
+    command: string | string[];
+    description?: string;
+    category: string;
+    variables?: ShellVariableConfig[];
 }
 
 export type LogcatLevel = 'V' | 'D' | 'I' | 'W' | 'E' | 'F';
@@ -214,7 +226,13 @@ export type WebviewMessage =
     | { command: 'launch-app'; packageName: string }
     // Shell & Logs
     | { command: 'shell-execute'; shellCommand: string; interactive?: boolean }
-    | { command: 'shell-get-quick-commands' }
+    | { command: 'shell-stop-shell' }
+    | { command: 'shell-get-custom-commands' }
+    | { command: 'shell-run-custom'; id: string }
+    | { command: 'shell-add-custom' }
+    | { command: 'shell-open-custom-config' }
+    | { command: 'shell-import-custom' }
+    | { command: 'shell-export-custom' }
     | { command: 'shell-get-history' }
     | { command: 'shell-clear-history' }
     | { command: 'shell-get-suggestions'; partial: string }
@@ -267,7 +285,13 @@ export type ExtensionMessage =
     | { type: 'app-launched'; packageName: string }
     // Shell & Logs
     | { type: 'shell-output'; result: ShellCommandResult }
-    | { type: 'shell-quick-commands'; commands: QuickCommand[] }
+    | {
+          type: 'shell-progress';
+          command: string;
+          stdout: string;
+          stderr: string;
+      }
+    | { type: 'shell-custom-commands'; commands: CustomShellCommand[]; error?: string }
     | { type: 'shell-history'; history: string[] }
     | { type: 'shell-suggestions'; suggestions: string[] }
     | { type: 'logcat-batch'; entries: LogcatEntry[] }

@@ -3,8 +3,24 @@ import { l10n } from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import { webviewInitialState } from '../i18n';
-import { AdbShellService } from '../services/AdbShellService';
+import { AdbShellService, ShellCommandResult } from '../services/AdbShellService';
+import { ShellExecutionOptions, ShellOutputChunk } from '../services/AdbCommandRunner';
+import { ShellCommandConfigService } from '../services/ShellCommandConfigService';
+import {
+    CustomShellCommand,
+    extractVariables,
+    stripAdbShellPrefix,
+    stripAdbShellPrefixFromString,
+    substituteVariables,
+} from '../services/shellCommandUtils';
 import { DeviceManager } from '../services/DeviceManager';
+
+interface ActiveShellExecution {
+    controller: AbortController;
+    command: string;
+    stdout: string;
+    stderr: string;
+}
 
 export class ShellLogsPanel {
     public static currentPanel: ShellLogsPanel | undefined;
@@ -16,9 +32,12 @@ export class ShellLogsPanel {
     private _disposables: vscode.Disposable[] = [];
 
     private _shellService: AdbShellService;
+    private _commandConfig: ShellCommandConfigService;
+    private _configListener: vscode.Disposable;
     private _deviceManager: DeviceManager;
 
     private _currentDeviceId: string | null = null;
+    private _activeShell?: ActiveShellExecution;
 
     public static createOrShow(context: vscode.ExtensionContext): void {
         const column = vscode.window.activeTextEditor
@@ -50,6 +69,20 @@ export class ShellLogsPanel {
         this._extensionUri = context.extensionUri;
 
         this._shellService = new AdbShellService(context);
+        this._commandConfig = new ShellCommandConfigService(context, () =>
+            this._shellService.getQuickCommands().map((quick) => ({
+                id: quick.id,
+                label: quick.label,
+                description: quick.description,
+                category: quick.category,
+                icon: quick.icon,
+                // Built-ins rely on shell operators, so keep their raw string form.
+                command: quick.command,
+            }))
+        );
+        this._configListener = this._commandConfig.onChange((commands) => {
+            this._postMessage({ type: 'shell-custom-commands', commands });
+        });
 
         this._deviceManager = new DeviceManager(context, {
             onDeviceList: (devices) => {
@@ -89,8 +122,38 @@ export class ShellLogsPanel {
             case 'shell-execute':
                 await this._executeShellCommand(message.shellCommand, message.interactive === true);
                 break;
-            case 'shell-get-quick-commands':
-                this._sendQuickCommands();
+            case 'shell-stop-shell':
+                this._stopShell();
+                break;
+            case 'shell-get-custom-commands':
+                await this._loadCommands();
+                break;
+            case 'shell-run-custom':
+                await this._runCustomCommand(message.id);
+                break;
+            case 'shell-add-custom':
+                await this._commandConfig.addTemplate();
+                break;
+            case 'shell-open-custom-config':
+                await this._commandConfig.openInEditor();
+                break;
+            case 'shell-import-custom':
+                try {
+                    await this._commandConfig.importFromFile();
+                } catch (error) {
+                    void vscode.window.showErrorMessage(
+                        l10n.t('Import failed: {0}', this._errorMessage(error))
+                    );
+                }
+                break;
+            case 'shell-export-custom':
+                try {
+                    await this._commandConfig.exportToFile();
+                } catch (error) {
+                    void vscode.window.showErrorMessage(
+                        l10n.t('Export failed: {0}', this._errorMessage(error))
+                    );
+                }
                 break;
             case 'shell-get-history':
                 this._sendHistory();
@@ -107,7 +170,7 @@ export class ShellLogsPanel {
 
     private async _onReady(): Promise<void> {
         await this._deviceManager.refreshDeviceList();
-        this._sendQuickCommands();
+        await this._loadCommands();
         this._sendHistory();
 
         // Try to auto-select a preferred device (if available)
@@ -144,31 +207,140 @@ export class ShellLogsPanel {
             return;
         }
 
+        const deviceId = this._currentDeviceId;
+        await this._startShellExecution(safeCmd, (options) =>
+            this._shellService.executeCommand(deviceId, safeCmd, interactive, options)
+        );
+    }
+
+    /**
+     * Runs one Shell-page command with a stop handle and live output. The runner
+     * resolves an aborted command with its partial output, so the final
+     * `shell-output` message still shows everything captured before the stop.
+     */
+    private async _startShellExecution(
+        displayCommand: string,
+        run: (options: ShellExecutionOptions) => Promise<ShellCommandResult>
+    ): Promise<void> {
+        if (this._activeShell) {
+            return;
+        }
+
+        const controller = new AbortController();
+        const active: ActiveShellExecution = {
+            controller,
+            command: displayCommand,
+            stdout: '',
+            stderr: '',
+        };
+        this._activeShell = active;
+
+        const onOutput = (chunk: ShellOutputChunk): void => {
+            if (this._activeShell !== active) {
+                return;
+            }
+            if (chunk.stream === 'stdout') {
+                active.stdout += chunk.text;
+            } else {
+                active.stderr += chunk.text;
+            }
+            this._postMessage({
+                type: 'shell-progress',
+                command: active.command,
+                stdout: active.stdout,
+                stderr: active.stderr,
+            });
+        };
+
         try {
-            const result = await this._shellService.executeCommand(
-                this._currentDeviceId,
-                safeCmd,
-                interactive
-            );
+            const result = await run({ signal: controller.signal, onOutput });
             this._postMessage({ type: 'shell-output', result });
         } catch (error) {
-            const msg = error instanceof Error ? error.message : String(error);
+            this._postShellError(displayCommand, this._errorMessage(error));
+        } finally {
+            if (this._activeShell === active) {
+                this._activeShell = undefined;
+            }
+        }
+    }
+
+    private _stopShell(): void {
+        this._activeShell?.controller.abort();
+    }
+
+    private async _loadCommands(): Promise<void> {
+        try {
+            const commands = await this._commandConfig.load();
+            this._postMessage({ type: 'shell-custom-commands', commands });
+        } catch (error) {
             this._postMessage({
-                type: 'shell-output',
-                result: {
-                    command: safeCmd,
-                    stdout: '',
-                    stderr: msg,
-                    exitCode: 1,
-                    duration: 0,
-                },
+                type: 'shell-custom-commands',
+                commands: [],
+                error: this._errorMessage(error),
             });
         }
     }
 
-    private _sendQuickCommands(): void {
-        const commands = this._shellService.getQuickCommands();
-        this._postMessage({ type: 'shell-quick-commands', commands });
+    /**
+     * Prompts for every {{variable}} from left to right with VS Code's input box,
+     * then executes the command with per-argument POSIX quoting by default.
+     */
+    private async _runCustomCommand(id: string): Promise<void> {
+        const command = this._commandConfig.getCommands().find((item) => item.id === id) as
+            | CustomShellCommand
+            | undefined;
+        if (!command) {
+            return;
+        }
+        if (!this._currentDeviceId) {
+            this._postShellError(command.label, l10n.t('No device selected'));
+            return;
+        }
+
+        const names = extractVariables(command.command);
+        const values: Record<string, string> = {};
+        for (const name of names) {
+            const meta = command.variables?.find((variable) => variable.name === name);
+            const value = await vscode.window.showInputBox({
+                title: command.label,
+                prompt: meta?.prompt || l10n.t('Enter value for {0}', name),
+                placeHolder: meta?.placeHolder,
+                value: meta?.defaultValue,
+                password: meta?.password === true,
+                ignoreFocusOut: true,
+            });
+            // Cancelled: nothing is executed.
+            if (value === undefined) {
+                return;
+            }
+            values[name] = value;
+        }
+
+        const deviceId = this._currentDeviceId;
+        if (Array.isArray(command.command)) {
+            const args = stripAdbShellPrefix(command.command).map((part) =>
+                substituteVariables(part, values)
+            );
+            await this._startShellExecution(args.join(' '), (options) =>
+                this._shellService.executeArgv(deviceId, args, options)
+            );
+        } else {
+            const raw = stripAdbShellPrefixFromString(substituteVariables(command.command, values));
+            await this._startShellExecution(raw, (options) =>
+                this._shellService.executeCommand(deviceId, raw, false, options)
+            );
+        }
+    }
+
+    private _postShellError(command: string, message: string): void {
+        this._postMessage({
+            type: 'shell-output',
+            result: { command, stdout: '', stderr: message, exitCode: 1, duration: 0 },
+        });
+    }
+
+    private _errorMessage(error: unknown): string {
+        return error instanceof Error ? error.message : String(error);
     }
 
     private _sendHistory(): void {
@@ -211,6 +383,9 @@ export class ShellLogsPanel {
 
     public dispose(): void {
         ShellLogsPanel.currentPanel = undefined;
+        this._stopShell();
+        this._configListener.dispose();
+        this._commandConfig.dispose();
         this._panel.dispose();
 
         while (this._disposables.length) {

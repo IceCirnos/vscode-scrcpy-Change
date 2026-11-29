@@ -1,12 +1,27 @@
 import { spawn } from 'child_process';
 import { l10n } from 'vscode';
 import { AdbPathResolver } from './AdbPathResolver';
+import { posixQuote } from './shellCommandUtils';
 
 export interface AdbCommandResult {
     stdout: string;
     stderr: string;
     /** The device command's exit code, or the adb client's when it never ran. */
     exitCode: number;
+    /** True when the user stopped a long-running command before it exited. */
+    stopped?: boolean;
+}
+
+/** One incremental chunk from a running shell command. */
+export interface ShellOutputChunk {
+    stream: 'stdout' | 'stderr';
+    text: string;
+}
+
+/** Optional cancellation and live-output hooks for long-running shell commands. */
+export interface ShellExecutionOptions {
+    signal?: AbortSignal;
+    onOutput?: (chunk: ShellOutputChunk) => void;
 }
 
 /**
@@ -104,13 +119,38 @@ export class AdbCommandRunner {
     static async shellDetailed(
         deviceId: string,
         command: readonly string[],
-        timeoutMs?: number
+        timeoutMs?: number,
+        options?: ShellExecutionOptions
     ): Promise<AdbCommandResult> {
+        // A cancellable/streaming command needs a process we can kill and output we
+        // can forward as it arrives. The socket backend offers neither, so callers
+        // that pass cancellation hooks intentionally use the spawn backend.
+        if (options?.signal || options?.onOutput) {
+            return this.spawnAdb(['-s', deviceId, 'shell', ...command], timeoutMs, options);
+        }
+
         const socket = this.findSocket(deviceId);
         if (socket) {
             return this.shellOverSocket(socket, command, timeoutMs);
         }
         return this.spawnAdb(['-s', deviceId, 'shell', ...command], timeoutMs);
+    }
+
+    /**
+     * Sends a command as an argv list. Each element is single-quoted for the
+     * device's POSIX shell before adb joins them, so spaces, quotes and shell
+     * metacharacters inside a value stay literal. No host shell is involved.
+     */
+    static async shellArgv(
+        deviceId: string,
+        args: readonly string[],
+        options?: ShellExecutionOptions
+    ): Promise<AdbCommandResult> {
+        if (args.length === 0) {
+            throw new Error(l10n.t('No command specified'));
+        }
+        const command = args.map(posixQuote).join(' ');
+        return this.spawnAdb(['-s', deviceId, 'shell', command], undefined, options);
     }
 
     /**
@@ -120,8 +160,12 @@ export class AdbCommandRunner {
      * quotes, redirection or escape sequences. `-T` skips PTY allocation, which
      * also keeps input echo out of the captured output.
      */
-    static async shellInteractive(deviceId: string, command: string): Promise<AdbCommandResult> {
-        return this.spawnShellStdin(['-s', deviceId, 'shell', '-T'], command);
+    static async shellInteractive(
+        deviceId: string,
+        command: string,
+        options?: ShellExecutionOptions
+    ): Promise<AdbCommandResult> {
+        return this.spawnShellStdin(['-s', deviceId, 'shell', '-T'], command, options);
     }
 
     /**
@@ -184,7 +228,8 @@ export class AdbCommandRunner {
      */
     private static spawnAdb(
         args: readonly string[],
-        timeoutMs: number | undefined
+        timeoutMs: number | undefined,
+        options?: ShellExecutionOptions
     ): Promise<AdbCommandResult> {
         return new Promise((resolve, reject) => {
             const adb = spawn(AdbPathResolver.getAdbCommand(), [...args], {
@@ -196,26 +241,8 @@ export class AdbCommandRunner {
             const stdoutChunks: Buffer[] = [];
             const stderrChunks: Buffer[] = [];
             let settled = false;
-
-            const timer =
-                timeoutMs === undefined
-                    ? null
-                    : setTimeout(() => {
-                          if (settled) {
-                              return;
-                          }
-                          settled = true;
-                          adb.kill();
-                          reject(
-                              new Error(
-                                  l10n.t(
-                                      'ADB command timed out after {0}ms: {1}',
-                                      timeoutMs,
-                                      args.join(' ')
-                                  )
-                              )
-                          );
-                      }, timeoutMs);
+            let timer: NodeJS.Timeout | null = null;
+            let onAbort: (() => void) | undefined;
 
             const finish = (fn: () => void) => {
                 if (settled) {
@@ -225,11 +252,74 @@ export class AdbCommandRunner {
                 if (timer) {
                     clearTimeout(timer);
                 }
+                if (options?.signal && onAbort) {
+                    options.signal.removeEventListener('abort', onAbort);
+                }
                 fn();
             };
 
-            adb.stdout.on('data', (data: Buffer) => stdoutChunks.push(data));
-            adb.stderr.on('data', (data: Buffer) => stderrChunks.push(data));
+            const stoppedResult = (): AdbCommandResult => ({
+                stdout: Buffer.concat(stdoutChunks).toString('utf8'),
+                stderr: this.withStoppedMessage(Buffer.concat(stderrChunks).toString('utf8')),
+                exitCode: 130,
+                stopped: true,
+            });
+
+            if (timeoutMs !== undefined) {
+                timer = setTimeout(() => {
+                    if (settled) {
+                        return;
+                    }
+                    adb.kill();
+                    finish(() =>
+                        reject(
+                            new Error(
+                                l10n.t(
+                                    'ADB command timed out after {0}ms: {1}',
+                                    timeoutMs,
+                                    args.join(' ')
+                                )
+                            )
+                        )
+                    );
+                }, timeoutMs);
+            }
+
+            onAbort = () => {
+                if (settled) {
+                    return;
+                }
+                try {
+                    adb.kill();
+                } catch {
+                    // The process may already have exited.
+                }
+                // Resolve instead of rejecting: the user still wants the output
+                // collected so far, including anything written just before stop.
+                finish(() => resolve(stoppedResult()));
+            };
+            if (options?.signal) {
+                if (options.signal.aborted) {
+                    onAbort();
+                    return;
+                }
+                options.signal.addEventListener('abort', onAbort, { once: true });
+            }
+
+            adb.stdout.on('data', (data: Buffer) => {
+                if (settled) {
+                    return;
+                }
+                stdoutChunks.push(data);
+                options?.onOutput?.({ stream: 'stdout', text: data.toString() });
+            });
+            adb.stderr.on('data', (data: Buffer) => {
+                if (settled) {
+                    return;
+                }
+                stderrChunks.push(data);
+                options?.onOutput?.({ stream: 'stderr', text: data.toString() });
+            });
 
             adb.on('close', (code) => {
                 finish(() =>
@@ -253,7 +343,8 @@ export class AdbCommandRunner {
      */
     private static spawnShellStdin(
         args: readonly string[],
-        command: string
+        command: string,
+        options?: ShellExecutionOptions
     ): Promise<AdbCommandResult> {
         const token = `__VSCODE_SCRCPY_DONE_${Math.random().toString(36).slice(2)}_${Date.now()}__`;
         // `(?:^|\r?\n)` also matches when the command's own output has no trailing
@@ -265,12 +356,16 @@ export class AdbCommandRunner {
             let stdout = '';
             let stderr = '';
             let settled = false;
+            let onAbort: (() => void) | undefined;
 
             const finish = (fn: () => void) => {
                 if (settled) {
                     return;
                 }
                 settled = true;
+                if (options?.signal && onAbort) {
+                    options.signal.removeEventListener('abort', onAbort);
+                }
                 try {
                     adb.kill();
                 } catch {
@@ -278,6 +373,22 @@ export class AdbCommandRunner {
                 }
                 fn();
             };
+
+            const stoppedResult = (): AdbCommandResult => ({
+                stdout: stdout.replace(/\r\n/g, '\n').trim(),
+                stderr: this.withStoppedMessage(stderr),
+                exitCode: 130,
+                stopped: true,
+            });
+
+            onAbort = () => finish(() => resolve(stoppedResult()));
+            if (options?.signal) {
+                if (options.signal.aborted) {
+                    onAbort();
+                    return;
+                }
+                options.signal.addEventListener('abort', onAbort, { once: true });
+            }
 
             const checkMarker = () => {
                 const match = marker.exec(stdout);
@@ -298,11 +409,21 @@ export class AdbCommandRunner {
             };
 
             adb.stdout.on('data', (data: Buffer) => {
-                stdout += data.toString();
+                if (settled) {
+                    return;
+                }
+                const text = data.toString();
+                stdout += text;
+                options?.onOutput?.({ stream: 'stdout', text });
                 checkMarker();
             });
             adb.stderr.on('data', (data: Buffer) => {
-                stderr += data.toString();
+                if (settled) {
+                    return;
+                }
+                const text = data.toString();
+                stderr += text;
+                options?.onOutput?.({ stream: 'stderr', text });
             });
             adb.on('close', (code) => {
                 finish(() =>
@@ -326,6 +447,13 @@ export class AdbCommandRunner {
             adb.stdin.write(`${command}\necho ${token}:$?\n`);
             adb.stdin.end();
         });
+    }
+
+    /** Marks a partial result as user-stopped without discarding its output. */
+    private static withStoppedMessage(stderr: string): string {
+        const message = l10n.t('Command stopped by user');
+        const normalized = stderr.replace(/\r\n/g, '\n').trimEnd();
+        return normalized ? `${normalized}\n${message}` : message;
     }
 
     /**

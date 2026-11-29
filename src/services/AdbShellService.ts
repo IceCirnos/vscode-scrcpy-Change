@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { l10n } from 'vscode';
-import { AdbCommandRunner } from './AdbCommandRunner';
+import { AdbCommandRunner, ShellExecutionOptions } from './AdbCommandRunner';
 
 export interface ShellCommandResult {
     command: string;
@@ -8,6 +8,8 @@ export interface ShellCommandResult {
     stderr: string;
     exitCode: number;
     duration: number;
+    /** True when the user stopped the command before it exited. */
+    stopped?: boolean;
 }
 
 export interface QuickCommand {
@@ -34,16 +36,23 @@ export class AdbShellService {
     async executeCommand(
         deviceId: string,
         command: string,
-        interactive = false
+        interactive = false,
+        options?: ShellExecutionOptions
     ): Promise<ShellCommandResult> {
         const startTime = Date.now();
         const sanitizedCommand = this.sanitizeCommand(command);
 
         // Deliberately unbounded, as before: these are user-typed commands, and
-        // `top`, `screenrecord` and friends are expected to take their time.
+        // `top`, `screenrecord` and friends are expected to take their time. The
+        // Shell page supplies a signal so the user can stop them explicitly.
         const result = interactive
-            ? await AdbCommandRunner.shellInteractive(deviceId, sanitizedCommand)
-            : await AdbCommandRunner.shellDetailed(deviceId, [sanitizedCommand]);
+            ? await AdbCommandRunner.shellInteractive(deviceId, sanitizedCommand, options)
+            : await AdbCommandRunner.shellDetailed(
+                  deviceId,
+                  [sanitizedCommand],
+                  undefined,
+                  options
+              );
         this.addToHistory(command);
 
         return {
@@ -52,6 +61,32 @@ export class AdbShellService {
             stderr: result.stderr.trim(),
             exitCode: result.exitCode,
             duration: Date.now() - startTime,
+            stopped: result.stopped,
+        };
+    }
+
+    /**
+     * Execute a device-shell command supplied as an argv list. Every element is
+     * POSIX-quoted on the device, so values cannot be reinterpreted by cmd,
+     * PowerShell or the device shell.
+     */
+    async executeArgv(
+        deviceId: string,
+        args: string[],
+        options?: ShellExecutionOptions
+    ): Promise<ShellCommandResult> {
+        const startTime = Date.now();
+        const result = await AdbCommandRunner.shellArgv(deviceId, args, options);
+        const display = args.join(' ');
+        this.addToHistory(display);
+
+        return {
+            command: display,
+            stdout: result.stdout.trim(),
+            stderr: result.stderr.trim(),
+            exitCode: result.exitCode,
+            duration: Date.now() - startTime,
+            stopped: result.stopped,
         };
     }
 

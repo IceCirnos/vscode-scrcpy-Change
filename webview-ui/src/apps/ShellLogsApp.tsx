@@ -1,12 +1,30 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Loader2, Terminal } from 'lucide-react';
+import { Loader2, Square, Terminal } from 'lucide-react';
 // Imported by path, not through the barrel: the barrel drags Toolbar, VideoCanvas
 // and the rest into this view's chunk and undoes the code split.
 import { DeviceSelector } from '../components/DeviceSelector';
 import { useVSCodeMessages } from '../hooks';
-import type { DeviceListItem, ExtensionMessage, QuickCommand, ShellCommandResult } from '../types';
+import type {
+    CustomShellCommand,
+    DeviceListItem,
+    ExtensionMessage,
+    ShellCommandResult,
+} from '../types';
 import { t } from '../i18n';
 import '../styles/shellLogs.css';
+
+interface ShellProgress {
+    command: string;
+    stdout: string;
+    stderr: string;
+}
+
+function variableCount(command: CustomShellCommand): number {
+    const text = Array.isArray(command.command) ? command.command.join(' ') : command.command;
+    return new Set(
+        Array.from(text.matchAll(/\{\{\s*([^{}]+?)\s*\}\}/g), (match) => match[1].trim())
+    ).size;
+}
 
 export default function ShellLogsApp() {
     const [devices, setDevices] = useState<DeviceListItem[]>([]);
@@ -14,12 +32,15 @@ export default function ShellLogsApp() {
 
     const [shellCommand, setShellCommand] = useState<string>('');
     const [shellResult, setShellResult] = useState<ShellCommandResult | null>(null);
+    const [shellProgress, setShellProgress] = useState<ShellProgress | null>(null);
     const [shellExecuting, setShellExecuting] = useState(false);
+    const [shellStopping, setShellStopping] = useState(false);
     // Feed the command text to `adb shell` via stdin instead of as an argv element.
     // This avoids cmd/PowerShell rewriting quotes and escape characters.
     const [interactiveShell, setInteractiveShell] = useState(false);
     const [historyIndex, setHistoryIndex] = useState(-1);
-    const [quickCommands, setQuickCommands] = useState<QuickCommand[]>([]);
+    const [customCommands, setCustomCommands] = useState<CustomShellCommand[]>([]);
+    const [configError, setConfigError] = useState<string | undefined>(undefined);
     const [history, setHistory] = useState<string[]>([]);
     const [suggestions, setSuggestions] = useState<string[]>([]);
 
@@ -32,8 +53,9 @@ export default function ShellLogsApp() {
                 setSelectedDeviceId(message.deviceId);
                 break;
 
-            case 'shell-quick-commands':
-                setQuickCommands(message.commands);
+            case 'shell-custom-commands':
+                setCustomCommands(message.commands);
+                setConfigError(message.error);
                 break;
             case 'shell-history':
                 setHistory(message.history);
@@ -41,9 +63,18 @@ export default function ShellLogsApp() {
             case 'shell-suggestions':
                 setSuggestions(message.suggestions);
                 break;
+            case 'shell-progress':
+                setShellProgress({
+                    command: message.command,
+                    stdout: message.stdout,
+                    stderr: message.stderr,
+                });
+                break;
             case 'shell-output':
                 setShellResult(message.result);
+                setShellProgress(null);
                 setShellExecuting(false);
+                setShellStopping(false);
                 break;
             default:
                 break;
@@ -65,7 +96,7 @@ export default function ShellLogsApp() {
     // Initial fetches
     useEffect(() => {
         postMessage({ command: 'get-device-list' });
-        postMessage({ command: 'shell-get-quick-commands' });
+        postMessage({ command: 'shell-get-custom-commands' });
         postMessage({ command: 'shell-get-history' });
     }, [postMessage]);
 
@@ -87,6 +118,8 @@ export default function ShellLogsApp() {
             const c = (cmd ?? shellCommand).trim();
             if (!c) return;
             setShellResult(null);
+            setShellProgress(null);
+            setShellStopping(false);
             setShellExecuting(true);
             postMessage({
                 command: 'shell-execute',
@@ -97,17 +130,26 @@ export default function ShellLogsApp() {
         [postMessage, shellCommand, interactiveShell]
     );
 
+    const stopShell = useCallback(() => {
+        if (!shellExecuting || shellStopping) {
+            return;
+        }
+        setShellStopping(true);
+        postMessage({ command: 'shell-stop-shell' });
+    }, [postMessage, shellExecuting, shellStopping]);
+
     const canUseDevice = selectedDeviceId !== null;
 
-    const groupedQuickCommands = useMemo(() => {
-        const byCategory = new Map<string, QuickCommand[]>();
-        for (const qc of quickCommands) {
-            const list = byCategory.get(qc.category) || [];
-            list.push(qc);
-            byCategory.set(qc.category, list);
+    const groupedCommands = useMemo(() => {
+        const byCategory = new Map<string, CustomShellCommand[]>();
+        for (const command of customCommands) {
+            const category = command.category || 'other';
+            const list = byCategory.get(category) || [];
+            list.push(command);
+            byCategory.set(category, list);
         }
         return Array.from(byCategory.entries());
-    }, [quickCommands]);
+    }, [customCommands]);
 
     return (
         <div className="sl-root">
@@ -139,7 +181,39 @@ export default function ShellLogsApp() {
                 <section className="sl-card sl-shell-card">
                     <div className="sl-card-header">
                         <div className="sl-card-title">{t('Shell')}</div>
-                        <div className="sl-card-actions">
+                        <div className="sl-card-actions sl-config-actions">
+                            <button
+                                className="sl-btn focus-ring"
+                                onClick={() => postMessage({ command: 'shell-add-custom' })}
+                                type="button"
+                                title={t('Add a custom command and open the JSONC file')}
+                            >
+                                {t('+ New')}
+                            </button>
+                            <button
+                                className="sl-btn focus-ring"
+                                onClick={() => postMessage({ command: 'shell-open-custom-config' })}
+                                type="button"
+                                title={t('Open the JSONC config file')}
+                            >
+                                {t('Edit JSONC')}
+                            </button>
+                            <button
+                                className="sl-btn focus-ring"
+                                onClick={() => postMessage({ command: 'shell-import-custom' })}
+                                type="button"
+                                title={t('Import commands from a JSONC file')}
+                            >
+                                {t('Import')}
+                            </button>
+                            <button
+                                className="sl-btn focus-ring"
+                                onClick={() => postMessage({ command: 'shell-export-custom' })}
+                                type="button"
+                                title={t('Export commands to a JSONC file')}
+                            >
+                                {t('Export')}
+                            </button>
                             <button
                                 className="sl-btn focus-ring"
                                 onClick={() => postMessage({ command: 'shell-clear-history' })}
@@ -211,7 +285,7 @@ export default function ShellLogsApp() {
                                     return;
                                 }
                             }}
-                            disabled={!canUseDevice}
+                            disabled={!canUseDevice || shellExecuting}
                         />
                         <button
                             className="sl-btn primary focus-ring"
@@ -229,6 +303,18 @@ export default function ShellLogsApp() {
                                 t('Run')
                             )}
                         </button>
+                        {shellExecuting && (
+                            <button
+                                className="sl-btn danger focus-ring"
+                                onClick={stopShell}
+                                type="button"
+                                title={t('Stop command')}
+                                disabled={shellStopping}
+                            >
+                                <Square size={12} fill="currentColor" />
+                                {shellStopping ? t('Stopping…') : t('Stop')}
+                            </button>
+                        )}
                     </div>
 
                     {suggestions.length > 0 && (
@@ -253,7 +339,31 @@ export default function ShellLogsApp() {
 
                     {/* Output stays directly below the input so results are read in place. */}
                     <div className="sl-subtitle">{t('Shell output')}</div>
-                    {!shellResult ? (
+                    {shellExecuting && shellProgress ? (
+                        <div className="sl-output live">
+                            <div className="sl-output-meta">
+                                <span className="sl-mono">{shellProgress.command}</span>
+                                <span className="sl-muted">
+                                    {shellStopping ? t('Stopping…') : t('Running…')}
+                                </span>
+                            </div>
+
+                            <div className="sl-output-grid">
+                                <div>
+                                    <div className="sl-output-label">{t('stdout')}</div>
+                                    <pre className="sl-pre">
+                                        {shellProgress.stdout || t('(empty)')}
+                                    </pre>
+                                </div>
+                                <div>
+                                    <div className="sl-output-label">{t('stderr')}</div>
+                                    <pre className="sl-pre error">
+                                        {shellProgress.stderr || t('(empty)')}
+                                    </pre>
+                                </div>
+                            </div>
+                        </div>
+                    ) : !shellResult ? (
                         <div className="sl-muted">
                             {shellExecuting
                                 ? t('Running…')
@@ -264,6 +374,9 @@ export default function ShellLogsApp() {
                             <div className="sl-output-meta">
                                 <span className="sl-mono">{shellResult.command}</span>
                                 <span className="sl-muted">
+                                    {shellResult.stopped && (
+                                        <span className="sl-stopped-badge">{t('Stopped')}</span>
+                                    )}
                                     {t(
                                         'exit {0} • {1}ms',
                                         shellResult.exitCode,
@@ -312,29 +425,53 @@ export default function ShellLogsApp() {
                         )}
                     </div>
 
-                    {/* Quick commands are the last section, always at the bottom. */}
-                    <div className="sl-subtitle">{t('Quick commands')}</div>
+                    {/* Custom commands are the last section, always at the bottom. */}
+                    <div className="sl-subtitle">
+                        {t('Custom commands')} ({customCommands.length})
+                    </div>
+                    {configError && <div className="sl-alert">{configError}</div>}
                     <div className="sl-quick">
-                        {groupedQuickCommands.map(([cat, cmds]) => (
-                            <div key={cat} className="sl-quick-group">
-                                <div className="sl-quick-cat">{t(cat)}</div>
-                                <div className="sl-quick-list">
-                                    {cmds.map((qc) => (
-                                        <button
-                                            key={qc.id}
-                                            className="sl-quick-btn focus-ring"
-                                            onClick={() => runShell(qc.command)}
-                                            type="button"
-                                            title={qc.description}
-                                            disabled={!canUseDevice || shellExecuting}
-                                        >
-                                            <span className="sl-quick-label">{qc.label}</span>
-                                            <span className="sl-quick-desc">{qc.description}</span>
-                                        </button>
-                                    ))}
+                        {groupedCommands.length === 0 ? (
+                            <div className="sl-muted">{t('No custom commands yet.')}</div>
+                        ) : (
+                            groupedCommands.map(([cat, cmds]) => (
+                                <div key={cat} className="sl-quick-group">
+                                    <div className="sl-quick-cat">{t(cat)}</div>
+                                    <div className="sl-quick-list">
+                                        {cmds.map((command) => {
+                                            const count = variableCount(command);
+                                            return (
+                                                <button
+                                                    key={command.id}
+                                                    className="sl-quick-btn focus-ring"
+                                                    onClick={() =>
+                                                        postMessage({
+                                                            command: 'shell-run-custom',
+                                                            id: command.id,
+                                                        })
+                                                    }
+                                                    type="button"
+                                                    title={command.description}
+                                                    disabled={!canUseDevice || shellExecuting}
+                                                >
+                                                    <span className="sl-quick-label">
+                                                        {command.label}
+                                                        {count > 0 && (
+                                                            <span className="sl-var-badge">
+                                                                {count} {t('var')}
+                                                            </span>
+                                                        )}
+                                                    </span>
+                                                    <span className="sl-quick-desc">
+                                                        {command.description || command.id}
+                                                    </span>
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
                                 </div>
-                            </div>
-                        ))}
+                            ))
+                        )}
                     </div>
                 </section>
             </div>

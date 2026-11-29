@@ -40,6 +40,25 @@ APK installation now exposes the standard adb switches as a multi-select.
   high-volume logs; use the dedicated ADB Logcat tool instead.
 - Shell input and its output now sit together near the top of the page, with history
   and quick commands below them.
+- Long-running commands (including custom commands) can be stopped from the page.
+  Output is streamed while they run, and stopping keeps everything captured so far
+  with a `stopped` marker instead of discarding it.
+
+### ⌨️ Custom Shell Commands
+
+- The former quick commands are seeded into an editable JSONC config as custom
+  commands, grouped by a free-form category. The config lives in the workspace's
+  `.vscode/scrcpy-shell-commands.jsonc`, or in extension global storage when no
+  workspace is open, and is reloaded when the file changes.
+- Commands can be imported from and exported to JSONC from the Shell page. The page
+  also offers a new-command template and opens the config file in the editor.
+- `{{name}}` placeholders are prompted for left to right with VS Code input boxes.
+  Each variable can define a prompt, placeholder, default value and password flag in
+  the JSONC file.
+- Array-form commands are sent as an argv list with per-argument POSIX quoting on the
+  device, so values with spaces or shell characters are not rewritten by cmd,
+  PowerShell or the device shell. String-form commands remain available when shell
+  operators are needed.
 
 ### 📄 Logcat
 
