@@ -1,4 +1,4 @@
-# VS Code Scrcpy - Extension Source
+# VS Code Scrcpy Enhanced - Extension Source
 
 **Technology**: TypeScript 5.3, Node.js, VS Code Extension API
 **Entry Point**: [extension.ts](extension.ts)
@@ -206,32 +206,32 @@ Example: [views/ScrcpySidebarView.ts:126-136](views/ScrcpySidebarView.ts#L126-L1
 ### Entry Point
 
 - **[extension.ts](extension.ts)** - Registers commands and sidebar view provider
-  - `activate()` - Called when extension loads
-  - `deactivate()` - Called when extension unloads
+    - `activate()` - Called when extension loads
+    - `deactivate()` - Called when extension unloads
 
 ### Core Services
 
 - **[services/ScrcpyService.ts](services/ScrcpyService.ts)** - Screen mirroring engine
-  - Uses @yume-chan/adb-scrcpy for protocol
-  - Handles video streaming, touch input, key events
-  - `start()`, `stop()`, `sendTouchEvent()`, `sendKeyEvent()`
+    - Uses @yume-chan/adb-scrcpy for protocol
+    - Handles video streaming, touch input, key events
+    - `start()`, `stop()`, `sendTouchEvent()`, `sendKeyEvent()`
 
 - **[services/DeviceManager.ts](services/DeviceManager.ts)** - Device discovery
-  - Polls ADB server for connected devices
-  - Manages device selection state
-  - `refreshDeviceList()`, `selectDevice()`, `getPreferredDevice()`
+    - Polls ADB server for connected devices
+    - Manages device selection state
+    - `refreshDeviceList()`, `selectDevice()`, `getPreferredDevice()`
 
 - **[services/AdbShellService.ts](services/AdbShellService.ts)** - Shell commands
-  - Executes arbitrary ADB shell commands
-  - Returns stdout, stderr, exit code
-  - `executeCommand(deviceId, command)`
+    - Executes arbitrary ADB shell commands
+    - Returns stdout, stderr, exit code
+    - `executeCommand(deviceId, command)`
 
 ### Main UI Controller
 
 - **[views/ScrcpySidebarView.ts](views/ScrcpySidebarView.ts)** - Sidebar orchestrator
-  - Coordinates all services
-  - Handles webview ↔ extension messaging
-  - Manages video buffering and streaming
+    - Coordinates all services
+    - Handles webview ↔ extension messaging
+    - Manages video buffering and streaming
 
 ---
 
@@ -298,18 +298,20 @@ value outside `_startStreaming`, and never add a top-level `import` of a panel t
 `extension.ts` - `require()`/`await import()` inside the handler is what keeps the
 module lazy through esbuild's CJS output.
 
-Activation itself is `onView:scrcpySidebar` only. VS Code >= 1.74 derives command
+Activation itself is `onView:scrcpyEnhancedSidebar` only. VS Code >= 1.74 derives command
 activation from `contributes.commands`, so `onCommand:*` entries are redundant.
 
 ### ADB Server Connection
 
 The extension connects to the local ADB server on port 5037:
+
 ```typescript
 const connector = new AdbServerNodeTcpConnector({
     host: '127.0.0.1',
     port: 5037,
 });
 ```
+
 ADB server must be running before the extension can discover devices.
 
 ### One-Shot ADB Commands
@@ -386,6 +388,7 @@ See [services/VideoFrameForwarder.ts](services/VideoFrameForwarder.ts)
 ### Visibility Handling
 
 Streaming is paused when sidebar is hidden and resumed when visible:
+
 ```typescript
 this._view.onDidChangeVisibility(async () => {
     if (this._view.visible) {
@@ -400,11 +403,13 @@ this._view.onDidChangeVisibility(async () => {
     }
 });
 ```
+
 See [views/ScrcpySidebarView.ts:115-151](views/ScrcpySidebarView.ts#L115-L151)
 
 ### Disposable Pattern
 
 Always clean up resources in `dispose()`:
+
 ```typescript
 public dispose() {
     ScrcpySidebarView.currentView = undefined;
@@ -422,6 +427,7 @@ public dispose() {
 ### AbortController for Streams
 
 Use AbortController to cancel pending stream reads:
+
 ```typescript
 this.streamAbortController = new AbortController();
 const abortSignal = this.streamAbortController.signal;
@@ -431,6 +437,7 @@ if (this.streamAbortController) {
     this.streamAbortController.abort();
 }
 ```
+
 See [services/ScrcpyService.ts:197-285](services/ScrcpyService.ts#L197-L285)
 
 ---
@@ -465,6 +472,7 @@ this.controller.injectTouch({
     buttons: AndroidMotionEventButton.Primary,
 });
 ```
+
 See [services/ScrcpyService.ts:341-352](services/ScrcpyService.ts#L341-L352)
 
 ---

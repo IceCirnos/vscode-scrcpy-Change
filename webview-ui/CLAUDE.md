@@ -1,4 +1,4 @@
-# VS Code Scrcpy - Webview UI
+# VS Code Scrcpy Enhanced - Webview UI
 
 **Technology**: React 18, TypeScript, Vite 6, WebCodecs API
 **Entry Point**: [src/main.tsx](src/main.tsx)
@@ -272,7 +272,7 @@ const panBy = useCallback(
 ```
 
 Clamp bounds come from cached `offsetWidth`/`clientWidth` measured once at pan
-start - never read layout inside a state updater. The transform lives *only* in
+start - never read layout inside a state updater. The transform lives _only_ in
 the imperative write, so React must not also set it via `style`.
 
 Example: [src/hooks/useZoom.ts](src/hooks/useZoom.ts)
@@ -301,21 +301,21 @@ Example: [src/apps/MirrorApp.tsx](src/apps/MirrorApp.tsx)
 ### Core Components
 
 - **[components/VideoCanvas.tsx](src/components/VideoCanvas.tsx)** - Video rendering + input
-  - WebGL canvas rendering
-  - Pointer events → touch events
-  - Keyboard events → key codes
-  - Mouse wheel → scroll events
+    - WebGL canvas rendering
+    - Pointer events → touch events
+    - Keyboard events → key codes
+    - Mouse wheel → scroll events
 
 ### Core Hooks
 
 - **[hooks/useVideoDecoder.ts](src/hooks/useVideoDecoder.ts)** - H.264 decoding
-  - WebCodecs VideoDecoder API
-  - SPS lookup for codec configuration (`findNal`, once per stream)
-  - Frame timing and backpressure handling
+    - WebCodecs VideoDecoder API
+    - SPS lookup for codec configuration (`findNal`, once per stream)
+    - Frame timing and backpressure handling
 
 - **[hooks/useVSCodeMessages.ts](src/hooks/useVSCodeMessages.ts)** - Extension messaging
-  - Message event listener setup
-  - Type-safe message handling
+    - Message event listener setup
+    - Type-safe message handling
 
 ### Styling
 
@@ -377,6 +377,7 @@ rg -n "^\." src/styles/
 ### ViewMode Routing
 
 The app renders different views based on `viewMode` data attribute:
+
 ```typescript
 // App.tsx
 const viewMode = document.body.dataset.viewMode || 'sidebar';
@@ -396,6 +397,7 @@ switch (viewMode) {
 ### WebCodecs Browser Support
 
 WebCodecs API may not be available in all contexts:
+
 ```typescript
 if (typeof VideoDecoder === 'undefined') {
     onLog('WebCodecs VideoDecoder not supported', 'error');
@@ -406,16 +408,18 @@ if (typeof VideoDecoder === 'undefined') {
 ### Canvas Context Options
 
 Use specific context options for low-latency rendering:
+
 ```typescript
 const ctx = canvas.getContext('2d', {
-    alpha: false,           // No transparency needed
-    desynchronized: true,   // Allow async drawing for lower latency
+    alpha: false, // No transparency needed
+    desynchronized: true, // Allow async drawing for lower latency
 });
 ```
 
 ### Video Coordinate Mapping
 
 Touch coordinates must map from canvas space to device screen space:
+
 ```typescript
 // Account for letterboxing/pillarboxing when video aspect ≠ canvas aspect
 const videoAspect = videoSize.width / videoSize.height;
@@ -433,6 +437,7 @@ if (videoAspect > canvasAspect) {
     offsetX = (canvasRect.width - renderedWidth) / 2;
 }
 ```
+
 See [src/components/VideoCanvas.tsx:150-183](src/components/VideoCanvas.tsx#L150-L183)
 
 ### Video Wire Format
@@ -457,6 +462,7 @@ recover the decoder.
 When decoder queue is too deep, drop non-keyframes. This is the **first** thing
 the packet handler does - `keyframe` is a message field, so the decision costs one
 field read and no parsing:
+
 ```typescript
 const MAX_DECODE_QUEUE_SIZE = 3;
 
@@ -499,6 +505,7 @@ event handlers batch automatically.
 ### Cleanup on Unmount
 
 Always clean up RAF handles and event listeners:
+
 ```typescript
 useEffect(() => {
     return () => {
@@ -548,7 +555,7 @@ Three rules keep that split real:
 - **Import shared components by path, not through `../components`.** The barrel pulls
   `Toolbar`, `VideoCanvas` and the rest into whichever chunk touches it, which is
   exactly what the split is meant to avoid. `import { DeviceSelector } from
-  '../components/DeviceSelector'` - the barrel is for the mirror view, which needs
+'../components/DeviceSelector'` - the barrel is for the mirror view, which needs
   all of it anyway.
 - **`styles/index.css` is core only** (base, buttons, deviceSelector, tooltip). A
   sheet used by one view is imported by that view's app module so it rides that
@@ -569,15 +576,16 @@ with `Access-Control-Allow-Origin: *`. The CSP allows the chunks too: `script-sr
 
 NAL (Network Abstraction Layer) unit types in H.264:
 
-| Type | Name | Description |
-|------|------|-------------|
-| 1 | Non-IDR | Regular P/B frame (needs reference frames) |
-| 5 | IDR | Keyframe (can be decoded independently) |
-| 7 | SPS | Sequence Parameter Set (codec configuration) |
-| 8 | PPS | Picture Parameter Set (picture configuration) |
+| Type | Name    | Description                                   |
+| ---- | ------- | --------------------------------------------- |
+| 1    | Non-IDR | Regular P/B frame (needs reference frames)    |
+| 5    | IDR     | Keyframe (can be decoded independently)       |
+| 7    | SPS     | Sequence Parameter Set (codec configuration)  |
+| 8    | PPS     | Picture Parameter Set (picture configuration) |
 
 The decoder is configured from the SPS in an Annex-B blob - either the
 `video-config` message or the configuration prepended to any keyframe:
+
 ```typescript
 const sps = findNal(annexB, NAL_SPS);
 const codec = parseSPS(sps); // "avc1.640028"
@@ -589,11 +597,13 @@ decoder.configure({ codec, optimizeForLatency: true });
 ## Pre-PR Checklist
 
 From webview-ui directory:
+
 ```bash
 npm run build  # Builds successfully
 ```
 
 From root directory:
+
 ```bash
 npm run typecheck && npm run lint && npm run format:check
 ```

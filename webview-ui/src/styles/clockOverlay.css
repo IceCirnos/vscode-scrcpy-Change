@@ -1,0 +1,74 @@
+/* ===== FLOATING CLOCK OVERLAY ===== */
+
+.clock-overlay {
+  position: absolute;
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 5px 4px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, var(--clock-opacity, 0.75));
+  color: #fff;
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  user-select: none;
+  touch-action: none;
+  pointer-events: auto;
+}
+
+.clock-overlay.dragging {
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.6),
+    0 0 0 1px var(--vsc-blue);
+}
+
+.clock-time {
+  font-family: 'JetBrains Mono', Consolas, monospace;
+  font-size: var(--clock-font-size, 24px);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.clock-handle,
+.clock-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: clamp(18px, calc(var(--clock-font-size, 24px) * 0.75), 28px);
+  height: clamp(18px, calc(var(--clock-font-size, 24px) * 0.75), 28px);
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.7);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.clock-handle {
+  cursor: grab;
+  touch-action: none;
+}
+
+.clock-overlay.dragging .clock-handle {
+  cursor: grabbing;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+
+.clock-handle:hover,
+.clock-close:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+
+.clock-close {
+  color: rgba(255, 255, 255, 0.62);
+}

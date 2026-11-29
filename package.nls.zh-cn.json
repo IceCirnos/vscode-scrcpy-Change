@@ -1,12 +1,12 @@
 {
-    "extension.displayName": "VS Code Scrcpy",
-    "extension.description": "使用 scrcpy 在 VS Code 中镜像 Android 设备屏幕",
-    "command.startMirror": "Scrcpy：开始屏幕镜像",
-    "command.stopMirror": "Scrcpy：停止屏幕镜像",
-    "command.openFileManager": "Scrcpy：打开文件管理器",
-    "command.openShellLogs": "Scrcpy：打开 ADB Shell",
-    "command.openLogcat": "Scrcpy：打开 Logcat",
-    "command.openMirrorInNewWindow": "Scrcpy：在新窗口中打开镜像",
-    "viewContainer.title": "VS_Scrcpy",
-    "view.name": "Android 屏幕镜像"
+    "extension.displayName": "VS Code Scrcpy (增强版)",
+    "extension.description": "增强版 fork：使用 scrcpy 在 VS Code 中镜像 Android 设备屏幕",
+    "command.startMirror": "Scrcpy 增强版：开始屏幕镜像",
+    "command.stopMirror": "Scrcpy 增强版：停止屏幕镜像",
+    "command.openFileManager": "Scrcpy 增强版：打开文件管理器",
+    "command.openShellLogs": "Scrcpy 增强版：打开 ADB Shell",
+    "command.openLogcat": "Scrcpy 增强版：打开 Logcat",
+    "command.openMirrorInNewWindow": "Scrcpy 增强版：在新窗口中打开镜像",
+    "viewContainer.title": "Scrcpy 增强版",
+    "view.name": "Android 屏幕镜像（增强版）"
 }

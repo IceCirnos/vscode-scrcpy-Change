@@ -1,6 +1,6 @@
 # Add Feature
 
-Plan and implement a new feature for the VS Code Scrcpy extension.
+Plan and implement a new feature for the VS Code Scrcpy Enhanced extension.
 
 **Usage**: `/add-feature <feature-description>`
 

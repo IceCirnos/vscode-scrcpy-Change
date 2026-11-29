@@ -9,7 +9,7 @@ import {
     stringifyShellCommandsJsonc,
 } from './shellCommandUtils';
 
-const CONFIG_FILE = 'scrcpy-shell-commands.jsonc';
+const CONFIG_FILE = 'scrcpy-enhanced-shell-commands.jsonc';
 
 /**
  * Owns the JSONC file that defines custom shell commands. Built-in quick commands

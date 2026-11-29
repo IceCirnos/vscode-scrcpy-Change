@@ -85,6 +85,14 @@ interface ToolbarProps {
     onRefreshDisplays?: () => void;
     isLoadingDisplays?: boolean;
     activeDisplayId?: number;
+    clockEnabled?: boolean;
+    clockShowSeconds?: boolean;
+    clockFontSize?: number;
+    clockOpacity?: number;
+    onClockEnabledChange?: (enabled: boolean) => void;
+    onClockShowSecondsChange?: (enabled: boolean) => void;
+    onClockFontSizeChange?: (size: number) => void;
+    onClockOpacityChange?: (opacity: number) => void;
 }
 
 export const Toolbar = memo(function Toolbar({
@@ -133,6 +141,14 @@ export const Toolbar = memo(function Toolbar({
     onRefreshDisplays,
     isLoadingDisplays = false,
     activeDisplayId,
+    clockEnabled = false,
+    clockShowSeconds = true,
+    clockFontSize = 24,
+    clockOpacity = 0.75,
+    onClockEnabledChange,
+    onClockShowSecondsChange,
+    onClockFontSizeChange,
+    onClockOpacityChange,
 }: ToolbarProps) {
     const isConnected = status === 'connected';
     const isConnecting = status === 'connecting';
@@ -338,6 +354,14 @@ export const Toolbar = memo(function Toolbar({
                     darkMode={darkMode}
                     onDarkModeChange={setDarkMode}
                     activeDisplayId={activeDisplayId}
+                    clockEnabled={clockEnabled}
+                    clockShowSeconds={clockShowSeconds}
+                    clockFontSize={clockFontSize}
+                    clockOpacity={clockOpacity}
+                    onClockEnabledChange={(value) => onClockEnabledChange?.(value)}
+                    onClockShowSecondsChange={(value) => onClockShowSecondsChange?.(value)}
+                    onClockFontSizeChange={(value) => onClockFontSizeChange?.(value)}
+                    onClockOpacityChange={(value) => onClockOpacityChange?.(value)}
                 />
             )}
 

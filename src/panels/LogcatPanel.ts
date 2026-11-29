@@ -7,7 +7,7 @@ import { DeviceManager } from '../services/DeviceManager';
 
 export class LogcatPanel {
     public static currentPanel: LogcatPanel | undefined;
-    public static readonly viewType = 'scrcpyLogcat';
+    public static readonly viewType = 'scrcpyEnhancedLogcat';
 
     private readonly _panel: vscode.WebviewPanel;
     private readonly _context: vscode.ExtensionContext;

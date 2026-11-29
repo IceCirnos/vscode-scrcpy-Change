@@ -1,6 +1,6 @@
 # Build Extension
 
-Run the complete build process for the VS Code Scrcpy extension.
+Run the complete build process for the VS Code Scrcpy Enhanced extension.
 
 ## Steps
 
@@ -25,4 +25,4 @@ npm run build
 - TypeScript compilation successful
 - Extension bundled to dist/extension.js
 - Webview built to media/build/
-- VSIX file created (vscode-scrcpy-*.vsix)
+- VSIX file created (vscode-scrcpy-enhanced-*.vsix)

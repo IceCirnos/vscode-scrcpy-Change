@@ -20,7 +20,7 @@ import {
 
 export class ScrcpySidebarView {
     public static currentView: ScrcpySidebarView | undefined;
-    public static readonly viewType = 'scrcpySidebar';
+    public static readonly viewType = 'scrcpyEnhancedSidebar';
 
     private readonly _view: vscode.WebviewView;
     private readonly _extensionUri: vscode.Uri;
@@ -42,8 +42,8 @@ export class ScrcpySidebarView {
     // mode before the webview has finished loading its settings and reported in
     private static readonly PERSISTENT_MIRRORING_KEY = 'scrcpy.persistentMirroring';
 
-    // Target of the error surface's "Troubleshooting" action
-    private static readonly TROUBLESHOOTING_URL =
+    // Upstream troubleshooting guide; this fork inherits the same ADB behavior.
+    private static readonly UPSTREAM_TROUBLESHOOTING_URL =
         'https://github.com/Aradhya1905/vscode-scrcpy#troubleshooting';
 
     public static revive(webviewView: vscode.WebviewView, context: vscode.ExtensionContext) {
@@ -353,7 +353,7 @@ export class ScrcpySidebarView {
                         break;
                     case 'open-troubleshooting':
                         await vscode.env.openExternal(
-                            vscode.Uri.parse(ScrcpySidebarView.TROUBLESHOOTING_URL)
+                            vscode.Uri.parse(ScrcpySidebarView.UPSTREAM_TROUBLESHOOTING_URL)
                         );
                         break;
                     case 'set-persistent-mirroring': {

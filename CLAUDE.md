@@ -1,4 +1,10 @@
-# VS Code Scrcpy
+# VS Code Scrcpy Enhanced
+
+## Fork identity
+
+- ID: `scrcpy-fork.vscode-scrcpy-enhanced` (original: `KarthikAradhya.vscode-scrcpy`).
+- Command prefix: `scrcpyEnhanced.*`; sidebar view: `scrcpyEnhancedSidebar`; container: `scrcpyEnhancedViews`.
+- Workspace config: `.vscode/scrcpy-enhanced-shell-commands.jsonc`. Device artifacts also use `scrcpy-enhanced` filenames so both plugins can run side by side.
 
 ## Overview
 
@@ -103,42 +109,42 @@ npm run typecheck && npm run lint && npm run format:check
 
 - **[extension.ts](src/extension.ts)** - Main entry point, command registration
 - **[services/](src/services/)** - Core business logic
-  - `ScrcpyService.ts` - Screen mirroring via @yume-chan/scrcpy
-  - `DeviceManager.ts` - ADB device discovery and selection
-  - `AdbShellService.ts` - Shell command execution
-  - `DeviceInfoService.ts` - Device metadata (battery, storage, etc.)
-  - `AppManager.ts` - Installed apps, launch apps
-  - `DeviceFileService.ts` - File operations on device
-  - `ApkInstaller.ts` - APK installation
-  - `AdbLogcatService.ts` - Logcat streaming
-  - `AdbPathResolver.ts` - Cross-platform ADB path detection
+    - `ScrcpyService.ts` - Screen mirroring via @yume-chan/scrcpy
+    - `DeviceManager.ts` - ADB device discovery and selection
+    - `AdbShellService.ts` - Shell command execution
+    - `DeviceInfoService.ts` - Device metadata (battery, storage, etc.)
+    - `AppManager.ts` - Installed apps, launch apps
+    - `DeviceFileService.ts` - File operations on device
+    - `ApkInstaller.ts` - APK installation
+    - `AdbLogcatService.ts` - Logcat streaming
+    - `AdbPathResolver.ts` - Cross-platform ADB path detection
 - **[panels/](src/panels/)** - Webview panel definitions
-  - `ScrcpyPanel.ts` - Floating mirror panel
-  - `FileManagerPanel.ts` - Device file browser
-  - `ShellLogsPanel.ts` - ADB shell interface
-  - `LogcatPanel.ts` - Logcat viewer
+    - `ScrcpyPanel.ts` - Floating mirror panel
+    - `FileManagerPanel.ts` - Device file browser
+    - `ShellLogsPanel.ts` - ADB shell interface
+    - `LogcatPanel.ts` - Logcat viewer
 - **[views/](src/views/)** - Sidebar view providers
-  - `ScrcpySidebarView.ts` - Main sidebar with mirror + controls
+    - `ScrcpySidebarView.ts` - Main sidebar with mirror + controls
 
 See [src/CLAUDE.md](src/CLAUDE.md) for detailed extension patterns.
 
 ### Webview UI (`webview-ui/`)
 
 - **[src/apps/](webview-ui/src/apps/)** - Full-page applications
-  - `MirrorApp.tsx` - Screen mirroring view
-  - `FileManagerApp.tsx` - File browser view
-  - `LogcatApp.tsx` - Logcat viewer
-  - `ShellLogsApp.tsx` - Shell output viewer
+    - `MirrorApp.tsx` - Screen mirroring view
+    - `FileManagerApp.tsx` - File browser view
+    - `LogcatApp.tsx` - Logcat viewer
+    - `ShellLogsApp.tsx` - Shell output viewer
 - **[src/components/](webview-ui/src/components/)** - Reusable UI components
-  - `VideoCanvas.tsx` - WebGL video rendering + touch handling
-  - `Toolbar.tsx` - Control buttons
-  - `DeviceSelector.tsx` - Device picker dropdown
-  - `SettingsPanel.tsx` - Quality/FPS settings
+    - `VideoCanvas.tsx` - WebGL video rendering + touch handling
+    - `Toolbar.tsx` - Control buttons
+    - `DeviceSelector.tsx` - Device picker dropdown
+    - `SettingsPanel.tsx` - Quality/FPS settings
 - **[src/hooks/](webview-ui/src/hooks/)** - Custom React hooks
-  - `useVideoDecoder.ts` - H.264 WebCodecs decoding
-  - `useVSCodeMessages.ts` - Extension ↔ webview messaging
-  - `useKeyboard.ts` - Keyboard event handling
-  - `useSettingsStorage.ts` - Persistent settings
+    - `useVideoDecoder.ts` - H.264 WebCodecs decoding
+    - `useVSCodeMessages.ts` - Extension ↔ webview messaging
+    - `useKeyboard.ts` - Keyboard event handling
+    - `useSettingsStorage.ts` - Persistent settings
 - **[src/styles/](webview-ui/src/styles/)** - CSS stylesheets (15 files)
 
 See [webview-ui/CLAUDE.md](webview-ui/CLAUDE.md) for detailed React patterns.
@@ -153,7 +159,7 @@ See [webview-ui/CLAUDE.md](webview-ui/CLAUDE.md) for detailed React patterns.
 
 ### Assets
 
-- **[assets/scrcpy-server](assets/scrcpy-server)** - Scrcpy server binary (pushed to device)
+- **[assets/scrcpy-server](assets/scrcpy-server)** - Scrcpy server binary (pushed to `/data/local/tmp/scrcpy-enhanced-server.jar`)
 - **[media/](media/)** - Compiled webview output + static HTML
 - **[images/](images/)** - Extension icons and screenshots
 
@@ -250,6 +256,7 @@ chore: update @yume-chan/adb to latest version
 > ⚠️ **Testing infrastructure is not yet implemented.**
 
 When adding tests:
+
 - Use Vitest for both extension and webview
 - Co-locate unit tests with source (`*.test.ts`)
 - Mock VS Code API using `@vscode/test-electron` or manual mocks
@@ -262,16 +269,18 @@ When adding tests:
 ### Activation Events
 
 Extension activates on:
-- `onView:scrcpySidebar` - When sidebar is visible
-- `onCommand:vscode-scrcpy.startMirror` - Start mirror command
-- `onCommand:vscode-scrcpy.stopMirror` - Stop mirror command
-- `onCommand:vscode-scrcpy.openFileManager` - File manager command
-- `onCommand:vscode-scrcpy.openShellLogs` - Shell logs command
-- `onCommand:vscode-scrcpy.openLogcat` - Logcat command
+
+- `onView:scrcpyEnhancedSidebar` - When sidebar is visible
+- `onCommand:scrcpyEnhanced.startMirror` - Start mirror command
+- `onCommand:scrcpyEnhanced.stopMirror` - Stop mirror command
+- `onCommand:scrcpyEnhanced.openFileManager` - File manager command
+- `onCommand:scrcpyEnhanced.openShellLogs` - Shell logs command
+- `onCommand:scrcpyEnhanced.openLogcat` - Logcat command
 
 ### Extension ↔ Webview Communication
 
 Messages flow via `postMessage`:
+
 - Extension → Webview: `{ type: 'video' | 'connected' | 'device-list' | ... }`
 - Webview → Extension: `{ command: 'start' | 'stop' | 'touch' | ... }`
 
@@ -280,7 +289,7 @@ See [src/views/ScrcpySidebarView.ts:157](src/views/ScrcpySidebarView.ts#L157) fo
 ### Debugging
 
 1. Press F5 in VS Code to launch Extension Development Host
-2. Open the "Android Screen Mirror" sidebar
+2. Open the "Android Screen Mirror (Enhanced)" sidebar
 3. Check "Output" panel > "Extension Host" for logs
 4. Use Chrome DevTools for webview debugging (Cmd+Shift+P → "Developer: Open Webview Developer Tools")
 
@@ -289,6 +298,7 @@ See [src/views/ScrcpySidebarView.ts:157](src/views/ScrcpySidebarView.ts#L157) fo
 ## Available Tools
 
 You have access to:
+
 - Standard bash tools (git, npm, node, rg, etc.)
 - ADB CLI (`adb`) for device interactions
 - VS Code Extension CLI (`vsce`) for packaging
@@ -335,6 +345,7 @@ You have access to:
 ## Specialized Context
 
 When working in specific directories, refer to their CLAUDE.md:
+
 - Extension development: [src/CLAUDE.md](src/CLAUDE.md)
 - React UI development: [webview-ui/CLAUDE.md](webview-ui/CLAUDE.md)
 

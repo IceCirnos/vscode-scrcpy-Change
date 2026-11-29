@@ -284,8 +284,8 @@ export class AdbShellService {
                 label: l10n.t('Screenshot'),
                 icon: 'camera',
                 command:
-                    'screencap -p /sdcard/screenshot.png && echo "' +
-                    l10n.t('Saved to /sdcard/screenshot.png') +
+                    'screencap -p /sdcard/scrcpy-enhanced-screenshot.png && echo "' +
+                    l10n.t('Saved to /sdcard/scrcpy-enhanced-screenshot.png') +
                     '"',
                 description: l10n.t('Capture screenshot to device'),
                 category: 'media',
@@ -295,8 +295,8 @@ export class AdbShellService {
                 label: l10n.t('Start Recording'),
                 icon: 'video',
                 command:
-                    'OUT=/sdcard/recording.mp4; ' +
-                    'PIDFILE=/sdcard/.vscode-scrcpy-screenrecord.pid; ' +
+                    'OUT=/sdcard/scrcpy-enhanced-recording.mp4; ' +
+                    'PIDFILE=/sdcard/.scrcpy-enhanced-screenrecord.pid; ' +
                     // Try to detach so the command returns immediately (so UI stays responsive)
                     '(nohup screenrecord --time-limit 180 "$OUT" >/dev/null 2>&1 & echo $! > "$PIDFILE") >/dev/null 2>&1 ' +
                     '|| (screenrecord --time-limit 180 "$OUT" >/dev/null 2>&1 & echo $! > "$PIDFILE"); ' +
@@ -314,7 +314,7 @@ export class AdbShellService {
                 label: l10n.t('Stop Recording'),
                 icon: 'square',
                 command:
-                    'PIDFILE=/sdcard/.vscode-scrcpy-screenrecord.pid; ' +
+                    'PIDFILE=/sdcard/.scrcpy-enhanced-screenrecord.pid; ' +
                     'if [ -f "$PIDFILE" ]; then ' +
                     '  PID=$(cat "$PIDFILE" 2>/dev/null); ' +
                     '  if [ -n "$PID" ]; then kill -2 "$PID" 2>/dev/null || kill "$PID" 2>/dev/null; fi; ' +

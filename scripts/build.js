@@ -28,7 +28,7 @@ function removeVsixFiles() {
 }
 
 console.log('========================================');
-console.log('  Building VS Code Scrcpy Extension');
+console.log('  Building VS Code Scrcpy Enhanced Extension');
 console.log('========================================\n');
 
 // Step 1: Clean old build artifacts

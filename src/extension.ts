@@ -10,7 +10,7 @@ let scrcpyPanelModule: typeof import('./panels/ScrcpyPanel') | undefined;
 export function activate(context: vscode.ExtensionContext) {
     // Register sidebar view provider
     class ScrcpySidebarViewProvider implements vscode.WebviewViewProvider {
-        public static readonly viewType = 'scrcpySidebar';
+        public static readonly viewType = 'scrcpyEnhancedSidebar';
 
         constructor(private readonly _context: vscode.ExtensionContext) {}
 
@@ -40,18 +40,18 @@ export function activate(context: vscode.ExtensionContext) {
         return scrcpyPanelModule.ScrcpyPanel;
     }
 
-    // Keep legacy commands for backward compatibility
-    const startCommand = vscode.commands.registerCommand('vscode-scrcpy.startMirror', async () => {
+    // All command IDs are fork-scoped so the original extension can stay installed.
+    const startCommand = vscode.commands.registerCommand('scrcpyEnhanced.startMirror', async () => {
         (await loadScrcpyPanel()).createOrShow(context);
     });
 
-    const stopCommand = vscode.commands.registerCommand('vscode-scrcpy.stopMirror', () => {
+    const stopCommand = vscode.commands.registerCommand('scrcpyEnhanced.stopMirror', () => {
         // Nothing to kill if the panel module was never loaded.
         scrcpyPanelModule?.ScrcpyPanel.kill();
     });
 
     const openFileManagerCommand = vscode.commands.registerCommand(
-        'vscode-scrcpy.openFileManager',
+        'scrcpyEnhanced.openFileManager',
         async () => {
             const { FileManagerPanel } = await import('./panels/FileManagerPanel');
             FileManagerPanel.createOrShow(context);
@@ -59,7 +59,7 @@ export function activate(context: vscode.ExtensionContext) {
     );
 
     const openShellLogsCommand = vscode.commands.registerCommand(
-        'vscode-scrcpy.openShellLogs',
+        'scrcpyEnhanced.openShellLogs',
         async () => {
             const { ShellLogsPanel } = await import('./panels/ShellLogsPanel');
             ShellLogsPanel.createOrShow(context);
@@ -67,7 +67,7 @@ export function activate(context: vscode.ExtensionContext) {
     );
 
     const openLogcatCommand = vscode.commands.registerCommand(
-        'vscode-scrcpy.openLogcat',
+        'scrcpyEnhanced.openLogcat',
         async () => {
             const { LogcatPanel } = await import('./panels/LogcatPanel');
             LogcatPanel.createOrShow(context);
@@ -75,7 +75,7 @@ export function activate(context: vscode.ExtensionContext) {
     );
 
     const openMirrorInNewWindowCommand = vscode.commands.registerCommand(
-        'vscode-scrcpy.openMirrorInNewWindow',
+        'scrcpyEnhanced.openMirrorInNewWindow',
         async () => {
             // Stopping the sidebar before creating the panel prevents two scrcpy
             // clients from fighting over the same device.

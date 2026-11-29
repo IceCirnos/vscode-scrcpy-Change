@@ -19,7 +19,7 @@ export class LogcatErrorBoundary extends Component<Props, State> {
 
     componentDidCatch(error: Error, info: ErrorInfo): void {
         // Still logged so the exact stack is available in Webview Developer Tools.
-        console.error('[vscode-scrcpy] Logcat render failed:', error, info.componentStack);
+        console.error('[scrcpy-enhanced] Logcat render failed:', error, info.componentStack);
     }
 
     render() {

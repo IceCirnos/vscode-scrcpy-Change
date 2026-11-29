@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect, useRef, type CSSProperties } from 're
 import { Toolbar, Placeholder, ZoomHud } from '../components';
 import type { VideoCanvasHandle } from '../components';
 import { MirrorTile } from '../components/MirrorTile';
+import { ClockOverlay, type ClockPosition } from '../components/ClockOverlay';
 import { createVideoPacketBus, type VideoPacketBus } from '../components/VideoPacketBus';
 import { useVSCodeMessages, useSettingsStorage, useZoom, useFrameFit } from '../hooks';
 import type { AppSettings } from '../hooks/useSettingsStorage';
@@ -23,6 +24,9 @@ import '../styles/phoneFrame.css';
 import '../styles/deviceFrames.css';
 import '../styles/placeholder.css';
 import '../styles/mirrorGrid.css';
+import '../styles/clockOverlay.css';
+
+const DEFAULT_CLOCK_POSITION: ClockPosition = { x: 12, y: 12 };
 
 /** Physical Samsung S20 body ratio (69.1mm x 151.7mm), matching deviceFrames.css */
 const DEVICE_SKIN_ASPECT_RATIO = 69.1 / 151.7;
@@ -97,6 +101,11 @@ export default function MirrorApp() {
     const showDeviceSkin = settings.showDeviceSkin ?? true;
     const persistentMirroring = settings.persistentMirroring ?? false;
     const rightClickBack = settings.rightClickBack !== false;
+    const clockEnabled = settings.clockEnabled ?? false;
+    const clockShowSeconds = settings.clockShowSeconds ?? true;
+    const clockFontSize = settings.clockFontSize ?? 24;
+    const clockOpacity = settings.clockOpacity ?? 0.75;
+    const clockPosition = settings.clockPosition ?? DEFAULT_CLOCK_POSITION;
     const [selectedDisplayIds, setSelectedDisplayIds] = useState<number[]>(
         settings.displayIds ?? [0]
     );
@@ -737,6 +746,37 @@ export default function MirrorApp() {
         [updateSetting]
     );
 
+    const handleClockEnabledChange = useCallback(
+        (enabled: boolean) => updateSetting('clockEnabled', enabled),
+        [updateSetting]
+    );
+
+    const handleClockShowSecondsChange = useCallback(
+        (enabled: boolean) => updateSetting('clockShowSeconds', enabled),
+        [updateSetting]
+    );
+
+    const handleClockFontSizeChange = useCallback(
+        (size: number) => updateSetting('clockFontSize', size),
+        [updateSetting]
+    );
+
+    const handleClockOpacityChange = useCallback(
+        (opacity: number) => updateSetting('clockOpacity', opacity),
+        [updateSetting]
+    );
+
+    const handleClockPositionChange = useCallback(
+        (position: ClockPosition) => updateSetting('clockPosition', position),
+        [updateSetting]
+    );
+
+    // The overlay's own close button has the same effect as the More switch.
+    const handleClockClose = useCallback(
+        () => updateSetting('clockEnabled', false),
+        [updateSetting]
+    );
+
     const handleOpenInNewWindow = useCallback(() => {
         postMessage({
             command: 'open-in-new-window',
@@ -876,6 +916,16 @@ export default function MirrorApp() {
                             onHoldVisible={holdHud}
                             onReleaseVisible={showHud}
                         />
+                        {clockEnabled && (
+                            <ClockOverlay
+                                position={clockPosition}
+                                showSeconds={clockShowSeconds}
+                                fontSize={clockFontSize}
+                                opacity={clockOpacity}
+                                onPositionChange={handleClockPositionChange}
+                                onClose={handleClockClose}
+                            />
+                        )}
                     </>
                 ) : (
                     <Placeholder
@@ -931,6 +981,14 @@ export default function MirrorApp() {
                 onRefreshDisplays={handleRefreshDisplays}
                 isLoadingDisplays={isLoadingDisplays}
                 activeDisplayId={activeDisplayId}
+                clockEnabled={clockEnabled}
+                clockShowSeconds={clockShowSeconds}
+                clockFontSize={clockFontSize}
+                clockOpacity={clockOpacity}
+                onClockEnabledChange={handleClockEnabledChange}
+                onClockShowSecondsChange={handleClockShowSecondsChange}
+                onClockFontSizeChange={handleClockFontSizeChange}
+                onClockOpacityChange={handleClockOpacityChange}
             />
         </>
     );

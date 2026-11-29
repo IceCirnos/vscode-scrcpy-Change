@@ -9,7 +9,7 @@ import { DeviceFileService } from '../services/DeviceFileService';
 
 export class FileManagerPanel {
     public static currentPanel: FileManagerPanel | undefined;
-    public static readonly viewType = 'scrcpyFileManager';
+    public static readonly viewType = 'scrcpyEnhancedFileManager';
 
     private readonly _panel: vscode.WebviewPanel;
     private readonly _context: vscode.ExtensionContext;

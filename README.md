@@ -1,8 +1,10 @@
-# VS Code Scrcpy
+# VS Code Scrcpy Enhanced
 
 在 VS Code 中直接镜像 Android 设备屏幕，内置触控操作、文件管理、ADB Shell、自定义命令和 Logcat 工具。
 
-![VS Code Scrcpy - 屏幕镜像](https://raw.githubusercontent.com/Aradhya1905/vscode-scrcpy/main/images/hero-screenshot.jpg)
+> 本项目是基于 [Aradhya1905/vscode-scrcpy](https://github.com/Aradhya1905/vscode-scrcpy) 的增强 fork。扩展 ID 为 `scrcpy-fork.vscode-scrcpy-enhanced`，命令前缀为 `scrcpyEnhanced.*`，侧边栏为 `Android Screen Mirror (Enhanced)`，可以与原插件同时安装并在 VS Code 中区分。下方截图来自上游项目。
+
+![VS Code Scrcpy Enhanced - 屏幕镜像](https://raw.githubusercontent.com/Aradhya1905/vscode-scrcpy/main/images/hero-screenshot.jpg)
 
 ---
 
@@ -79,6 +81,18 @@
 - **多显示屏镜像**：自动检测已连接显示器，可同时镜像多个屏幕，并支持自适应网格布局和拆分方向
 - 镜像窗口可移动到独立 VS Code 窗口；右键视频画面可向当前聚焦显示屏发送返回键
 - 导航、电源和屏幕电源命令会跟随当前激活的显示屏
+- **悬浮时钟**：可从「更多选项」开启，在投屏画面上显示一个可拖动的时钟
+
+### 悬浮时钟
+
+开关位于镜像工具栏的 **更多选项** 中。开启后，投屏画面上会出现一个悬浮时钟；设置会随镜像状态一起保存，包括位置、字体大小和背景透明度。
+
+- 时间默认显示到秒，可关闭秒数只显示“时:分”
+- 字体大小可调，范围 12–48 px
+- 背景透明度可调，范围 10%–100%
+- 只有按住悬浮窗上的**拖动按钮**才能移动它；其他位置不会触发拖动
+- 点击**关闭按钮**会立即关闭悬浮时钟，同时把“更多选项”中的开关切回关闭状态
+- 位置会根据投屏区域大小自动约束，拖动后下次打开仍保持原来的位置
 
 ### 设备控制面板
 
@@ -101,9 +115,9 @@
 
 执行命令并查看输出：
 
-- **两种执行方式**：普通 `adb shell` 命令，以及“在 adb shell 内运行”模式。后者把命令文本写入一次性 `adb -s <device> shell -T` 进程的标准输入，避免 Windows cmd / PowerShell 改写引号、重定向和转义字符
+- **两种执行方式**：普通 `adb shell` 命令，以及“在 adb shell 内运行”模式。后者把命令文本写入一次性 `adb -s <device> shell -t` 进程的标准输入，避免 Windows cmd / PowerShell 改写引号、重定向和转义字符
 - **命令历史**：跨会话保留
-- **实时输出与手动停止**：长时间运行的命令（例如 `logcat`、`top`）会持续刷新 stdout/stderr；点击“停止”会终止进程，并保留停止前已捕获的全部输出，结果标记为“已停止”，退出码为 `130`
+- **实时输出与手动停止**：长时间运行的命令（例如 `logcat`、`top`）会持续刷新 stdout/stderr；点击“停止”会通过 PTY 发送 Ctrl-C 并立即结束，不再等待设备进程退出，随后强制终止 adb 客户端作为兜底。实时输出按增量限速转发，避免高日志量阻塞按钮；停止前已捕获的全部输出会保留，结果标记为“已停止”，退出码为 `130`
 - **自定义命令**：原快捷指令已迁移为可编辑的 JSONC 命令，支持分类、导入导出、`{{变量}}` 输入提示、数组 argv + 设备端 POSIX 转义
 - **历史记录与命令建议**：Shell 输入框支持上下键浏览历史，并按前缀给出命令建议
 
@@ -155,19 +169,19 @@
 - 打开了工作区文件夹：
 
     ```text
-    <工作区根目录>\.vscode\scrcpy-shell-commands.jsonc
+    <工作区根目录>\.vscode\scrcpy-enhanced-shell-commands.jsonc
     ```
 
 - 没有打开工作区文件夹：
 
     ```text
-    <VS Code 用户目录>\globalStorage\<publisher.extension>\scrcpy-shell-commands.jsonc
+    <VS Code 用户目录>\globalStorage\<publisher.extension>\scrcpy-enhanced-shell-commands.jsonc
     ```
 
     例如 Windows 上的 VS Code 通常为：
 
     ```text
-    %APPDATA%\Code\User\globalStorage\karthikaradhya.vscode-scrcpy\scrcpy-shell-commands.jsonc
+    %APPDATA%\Code\User\globalStorage\scrcpy-fork.vscode-scrcpy-enhanced\scrcpy-enhanced-shell-commands.jsonc
     ```
 
 工作区文件是项目里的普通文件，**卸载插件不会删除它**。globalStorage 中的文件由 VS Code 按扩展隔离管理，卸载行为取决于 VS Code 版本；重要配置请使用页面上的 **导出** 按钮备份。
@@ -265,9 +279,9 @@ Shell 页面提供以下配置按钮：
 ### 从源码安装
 
 ```bash
-# 克隆仓库
-git clone https://github.com/Aradhya1905/vscode-scrcpy.git
-cd vscode-scrcpy
+# 克隆本 fork（仓库地址以你的 fork 为准）
+git clone <你的仓库地址>
+cd vscode-scrcpy-enhanced
 
 # 安装全部依赖（扩展和 webview-ui 是两个独立的 npm 根目录）
 npm run install:all
@@ -281,7 +295,7 @@ npm run compile
 也可以直接安装发布包：
 
 ```powershell
-code --install-extension "vscode-scrcpy-1.3.0.vsix" --force
+code --install-extension "vscode-scrcpy-enhanced-1.3.0.vsix" --force
 ```
 
 ---
@@ -291,7 +305,7 @@ code --install-extension "vscode-scrcpy-1.3.0.vsix" --force
 1. 通过 USB（或 ADB 无线方式）**连接 Android 设备**
 2. 在设备的开发者选项中**开启 USB 调试**
 3. 设备弹出提示时**允许 USB 调试**（建议勾选“始终允许使用这台计算机进行调试”）
-4. 点击 VS Code 活动栏中的**移动设备图标**
+4. 点击 VS Code 活动栏中的 **Scrcpy 增强版** 图标（侧边栏标题为 **Android Screen Mirror (Enhanced)**）
 5. 在下拉列表中**选择设备**
 6. **开始镜像** —— 设备画面会出现在 VS Code 中
 
@@ -299,14 +313,14 @@ code --install-extension "vscode-scrcpy-1.3.0.vsix" --force
 
 打开命令面板（`Ctrl+Shift+P` / `Cmd+Shift+P`）并输入：
 
-| 命令                                | 说明                        |
-| ----------------------------------- | --------------------------- |
-| `Scrcpy: Start Screen Mirror`       | 开始屏幕镜像                |
-| `Scrcpy: Stop Screen Mirror`        | 停止镜像会话                |
-| `Scrcpy: Open File Manager`         | 浏览设备文件系统            |
-| `Scrcpy: Open ADB Shell`            | 打开 Shell 和自定义命令页面 |
-| `Scrcpy: Open Logcat`               | 打开 Logcat 查看器          |
-| `Scrcpy: Open Mirror in New Window` | 在独立窗口打开镜像          |
+| 命令                                         | 说明                        |
+| -------------------------------------------- | --------------------------- |
+| `Scrcpy Enhanced: Start Screen Mirror`       | 开始屏幕镜像                |
+| `Scrcpy Enhanced: Stop Screen Mirror`        | 停止镜像会话                |
+| `Scrcpy Enhanced: Open File Manager`         | 浏览设备文件系统            |
+| `Scrcpy Enhanced: Open ADB Shell`            | 打开 Shell 和自定义命令页面 |
+| `Scrcpy Enhanced: Open Logcat`               | 打开 Logcat 查看器          |
+| `Scrcpy Enhanced: Open Mirror in New Window` | 在独立窗口打开镜像          |
 
 ---
 
@@ -377,7 +391,7 @@ npm run build
 ### 项目结构
 
 ```text
-vscode-scrcpy/
+vscode-scrcpy-enhanced/
 ├── src/                       # 扩展源码
 │   ├── extension.ts           # 扩展入口
 │   ├── services/              # ADB、Scrcpy、设备管理和 Shell 命令配置服务

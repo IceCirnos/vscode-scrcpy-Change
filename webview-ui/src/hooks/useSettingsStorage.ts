@@ -24,6 +24,15 @@ export interface AppSettings {
     displayIds?: number[];
     /** Manual orientation for the multi-display grid. */
     gridLayout?: 'auto' | 'horizontal' | 'vertical';
+    /** Floating clock shown over the mirrored screen. */
+    clockEnabled?: boolean;
+    clockShowSeconds?: boolean;
+    /** Clock font size in pixels. */
+    clockFontSize?: number;
+    /** Clock background alpha, from 0.1 to 1. */
+    clockOpacity?: number;
+    /** Clock position relative to the mirror viewport, in pixels. */
+    clockPosition?: { x: number; y: number };
 }
 
 const DEFAULT_SETTINGS: AppSettings = {
@@ -45,9 +54,18 @@ const DEFAULT_SETTINGS: AppSettings = {
     rightClickBack: true,
     displayIds: [0],
     gridLayout: 'auto',
+    clockEnabled: false,
+    clockShowSeconds: true,
+    clockFontSize: 24,
+    clockOpacity: 0.75,
+    clockPosition: { x: 12, y: 12 },
 };
 
 const STORAGE_KEY = 'scrcpy-app-settings';
+
+function clamp(value: number, min: number, max: number): number {
+    return Math.min(max, Math.max(min, value));
+}
 
 export function useSettingsStorage() {
     const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
@@ -112,6 +130,31 @@ export function useSettingsStorage() {
                 ) {
                     migratedSettings.gridLayout = 'auto';
                 }
+
+                migratedSettings.clockEnabled =
+                    typeof migratedSettings.clockEnabled === 'boolean'
+                        ? migratedSettings.clockEnabled
+                        : false;
+                migratedSettings.clockShowSeconds =
+                    typeof migratedSettings.clockShowSeconds === 'boolean'
+                        ? migratedSettings.clockShowSeconds
+                        : true;
+                migratedSettings.clockFontSize = Number.isFinite(migratedSettings.clockFontSize)
+                    ? Math.round(clamp(migratedSettings.clockFontSize!, 12, 48))
+                    : 24;
+                migratedSettings.clockOpacity = Number.isFinite(migratedSettings.clockOpacity)
+                    ? clamp(migratedSettings.clockOpacity!, 0.1, 1)
+                    : 0.75;
+                const clockPosition = migratedSettings.clockPosition;
+                migratedSettings.clockPosition =
+                    clockPosition &&
+                    Number.isFinite(clockPosition.x) &&
+                    Number.isFinite(clockPosition.y)
+                        ? {
+                              x: Math.max(0, Math.round(clockPosition.x)),
+                              y: Math.max(0, Math.round(clockPosition.y)),
+                          }
+                        : { x: 12, y: 12 };
 
                 setSettings(migratedSettings);
 

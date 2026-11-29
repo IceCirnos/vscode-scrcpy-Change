@@ -18,7 +18,7 @@ import {
 
 export class ScrcpyPanel {
     public static currentPanel: ScrcpyPanel | undefined;
-    public static readonly viewType = 'scrcpyMirror';
+    public static readonly viewType = 'scrcpyEnhancedMirror';
 
     private readonly _panel: vscode.WebviewPanel;
     private readonly _extensionUri: vscode.Uri;
@@ -47,7 +47,7 @@ export class ScrcpyPanel {
 
         const panel = vscode.window.createWebviewPanel(
             ScrcpyPanel.viewType,
-            l10n.t('Android Screen Mirror'),
+            l10n.t('Android Screen Mirror (Enhanced)'),
             column || vscode.ViewColumn.One,
             {
                 enableScripts: true,
@@ -89,7 +89,7 @@ export class ScrcpyPanel {
 
         const panel = vscode.window.createWebviewPanel(
             ScrcpyPanel.viewType,
-            l10n.t('Android Screen Mirror'),
+            l10n.t('Android Screen Mirror (Enhanced)'),
             vscode.ViewColumn.One,
             {
                 enableScripts: true,

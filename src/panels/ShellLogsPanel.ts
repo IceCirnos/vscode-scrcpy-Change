@@ -18,13 +18,18 @@ import { DeviceManager } from '../services/DeviceManager';
 interface ActiveShellExecution {
     controller: AbortController;
     command: string;
-    stdout: string;
-    stderr: string;
+    pendingStdout: string[];
+    pendingStderr: string[];
+    lastProgressAt: number;
+    progressTimer?: NodeJS.Timeout;
 }
+
+/** Logcat can emit thousands of chunks per second; the UI only needs ~10 fps. */
+const SHELL_PROGRESS_INTERVAL_MS = 100;
 
 export class ShellLogsPanel {
     public static currentPanel: ShellLogsPanel | undefined;
-    public static readonly viewType = 'scrcpyShellLogs';
+    public static readonly viewType = 'scrcpyEnhancedShellLogs';
 
     private readonly _panel: vscode.WebviewPanel;
     private readonly _context: vscode.ExtensionContext;
@@ -230,26 +235,61 @@ export class ShellLogsPanel {
         const active: ActiveShellExecution = {
             controller,
             command: displayCommand,
-            stdout: '',
-            stderr: '',
+            pendingStdout: [],
+            pendingStderr: [],
+            lastProgressAt: 0,
         };
         this._activeShell = active;
+
+        // Send only the new bytes. Posting the whole accumulated log at every tick
+        // would still flood the webview on a busy `logcat` stream.
+        const postProgress = (): void => {
+            if (this._activeShell !== active) {
+                return;
+            }
+            const stdout = active.pendingStdout.join('');
+            const stderr = active.pendingStderr.join('');
+            active.pendingStdout = [];
+            active.pendingStderr = [];
+            if (!stdout && !stderr) {
+                return;
+            }
+            this._postMessage({
+                type: 'shell-progress',
+                command: active.command,
+                stdout,
+                stderr,
+                append: true,
+            });
+        };
 
         const onOutput = (chunk: ShellOutputChunk): void => {
             if (this._activeShell !== active) {
                 return;
             }
             if (chunk.stream === 'stdout') {
-                active.stdout += chunk.text;
+                active.pendingStdout.push(chunk.text);
             } else {
-                active.stderr += chunk.text;
+                active.pendingStderr.push(chunk.text);
             }
-            this._postMessage({
-                type: 'shell-progress',
-                command: active.command,
-                stdout: active.stdout,
-                stderr: active.stderr,
-            });
+
+            // Forward at most one message per interval. Logcat otherwise floods
+            // the webview queue, delaying the final `shell-output` (and with it
+            // the Stop button's reset) by seconds.
+            const elapsed = Date.now() - active.lastProgressAt;
+            if (elapsed >= SHELL_PROGRESS_INTERVAL_MS) {
+                active.lastProgressAt = Date.now();
+                postProgress();
+                return;
+            }
+            if (active.progressTimer) {
+                return;
+            }
+            active.progressTimer = setTimeout(() => {
+                active.progressTimer = undefined;
+                active.lastProgressAt = Date.now();
+                postProgress();
+            }, SHELL_PROGRESS_INTERVAL_MS - elapsed);
         };
 
         try {
@@ -258,6 +298,10 @@ export class ShellLogsPanel {
         } catch (error) {
             this._postShellError(displayCommand, this._errorMessage(error));
         } finally {
+            if (active.progressTimer) {
+                clearTimeout(active.progressTimer);
+                active.progressTimer = undefined;
+            }
             if (this._activeShell === active) {
                 this._activeShell = undefined;
             }

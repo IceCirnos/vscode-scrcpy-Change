@@ -429,7 +429,7 @@ CSP permits this (`script-src {{cspSource}}`); set Vite `base` so emitted chunk 
   `CLAUDE.md`. Exclude them, or reference the screenshots by raw GitHub URL from the README.
 - Add `metafile: true` to `esbuild.js` for bundle-size visibility.
 - Drop the 5 redundant `onCommand:*` entries in `package.json:31-38` — VS Code ≥1.74 generates command
-  activation from `contributes.commands`; the real trigger is `onView:scrcpySidebar`.
+  activation from `contributes.commands`; the real trigger is `onView:scrcpyEnhancedSidebar`.
 - Also worth removing: the unconditional `await new Promise(r => setTimeout(r, 500))` on every
   hidden→visible resume (`ScrcpySidebarView.ts:147`).
 
@@ -496,7 +496,7 @@ Per step, in landing order:
    Verify the debug-apps list and app icons/labels are unchanged.
 5. **2D / 2E** — 60 s idle mirror session: confirm spawn count per 5 s drops. Battery/storage/network
    still update (on their new tiers). Volume/lock/camera/paste still hit the right device.
-6. **1A forwarder** — start/stop from both the sidebar *and* `Scrcpy: Start Screen Mirror` (the panel
+6. **1A forwarder** — start/stop from both the sidebar *and* `Scrcpy Enhanced: Start Screen Mirror` (the panel
    path, `extension.ts:37-39`). Toggle Persistent Mirroring, hide/show the sidebar in each state;
    expect byte-identical behaviour. Force the overflow path (temporarily set `MAX_VIDEO_BUFFER_SIZE`
    to 64 KB) and confirm the picture **recovers** instead of staying corrupt.

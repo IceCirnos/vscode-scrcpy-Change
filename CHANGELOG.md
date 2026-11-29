@@ -1,10 +1,17 @@
 # Changelog
 
+> This repository is an enhanced fork of
+> [Aradhya1905/vscode-scrcpy](https://github.com/Aradhya1905/vscode-scrcpy). The
+> extension ID is `scrcpy-fork.vscode-scrcpy-enhanced`, commands use the
+> `scrcpyEnhanced.*` prefix, and the sidebar is `scrcpyEnhancedSidebar`, so both
+> extensions can be installed and distinguished in the same VS Code.
+
 ## [1.3.0] - 2026-11-28
 
 Adds multi-display mirroring, makes the common tools available directly in the
 mirror toolbar, and hardens the Logcat viewer for sustained high-volume streams.
-APK installation now exposes the standard adb switches as a multi-select.
+APK installation now exposes the standard adb switches as a multi-select, and the
+mirror can show a configurable floating clock.
 
 ### 🖥️ Multi-Display Mirroring
 
@@ -22,6 +29,14 @@ APK installation now exposes the standard adb switches as a multi-select.
 - The toolbar measures its available width and folds only the tools that do not fit
   back into More, so narrow sidebars keep working without losing the shortcuts.
 
+### 🕒 Floating Clock
+
+- Added an optional clock overlay to the mirroring page, toggled from More Options.
+- The clock can show or hide seconds, and its font size and background opacity are
+  adjustable. Its position and settings persist with the mirror state.
+- The clock moves only while its drag handle is held; the close button hides it
+  immediately.
+
 ### 📦 APK Installation
 
 - Added selectable install switches: `-r`, `-d`, `-t`, and `-g`, all enabled by
@@ -31,9 +46,10 @@ APK installation now exposes the standard adb switches as a multi-select.
 ### 🐚 ADB Shell
 
 - Added an opt-in "Run inside adb shell" toggle. When enabled, the command text is
-  written to the stdin of a one-shot `adb -s <device> shell -T` process instead of
+  written to the stdin of a one-shot `adb -s <device> shell -t` process instead of
   being passed as an adb argv element, so cmd/PowerShell cannot rewrite quotes,
-  redirection, or escape characters before the device shell sees them.
+  redirection, or escape characters before the device shell sees them. The PTY also
+  lets Stop deliver Ctrl-C to the device-side command.
 - This mode is still one-shot per command: it does not preserve `cd`, variables, or
   environment between runs.
 - Removed the Logcat stream from the ADB Shell page to avoid the page stalling on
@@ -41,14 +57,17 @@ APK installation now exposes the standard adb switches as a multi-select.
 - Shell input and its output now sit together near the top of the page, with history
   and quick commands below them.
 - Long-running commands (including custom commands) can be stopped from the page.
-  Output is streamed while they run, and stopping keeps everything captured so far
-  with a `stopped` marker instead of discarding it.
+  Stop sends Ctrl-C over the command's PTY and resolves immediately instead of
+  waiting for the device process to exit; a short fallback timer force-kills the
+  adb client. Live output is forwarded as deltas at a bounded rate so a busy
+  `logcat` stream no longer delays the Stop button. Stopping keeps everything
+  captured so far with a `stopped` marker instead of discarding it.
 
 ### ⌨️ Custom Shell Commands
 
 - The former quick commands are seeded into an editable JSONC config as custom
   commands, grouped by a free-form category. The config lives in the workspace's
-  `.vscode/scrcpy-shell-commands.jsonc`, or in extension global storage when no
+  `.vscode/scrcpy-enhanced-shell-commands.jsonc`, or in extension global storage when no
   workspace is open, and is reloaded when the file changes.
 - Commands can be imported from and exported to JSONC from the Shell page. The page
   also offers a new-command template and opens the config file in the editor.

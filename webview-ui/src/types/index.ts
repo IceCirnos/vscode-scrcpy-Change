@@ -290,6 +290,8 @@ export type ExtensionMessage =
           command: string;
           stdout: string;
           stderr: string;
+          /** Delta update: append to the current live output instead of replacing it. */
+          append?: boolean;
       }
     | { type: 'shell-custom-commands'; commands: CustomShellCommand[]; error?: string }
     | { type: 'shell-history'; history: string[] }

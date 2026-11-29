@@ -14,7 +14,7 @@ docs/**
 .prettierignore
 eslint.config.js
 esbuild.js
-vscode-scrcpy-*.vsix
+vscode-scrcpy-enhanced-*.vsix
 **/tsconfig.json
 **/*.ts
 **/CLAUDE.md

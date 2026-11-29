@@ -1,6 +1,6 @@
 # Fix GitHub Issue
 
-Analyze and fix a GitHub issue for the VS Code Scrcpy extension.
+Analyze and fix a GitHub issue for the VS Code Scrcpy Enhanced extension.
 
 **Usage**: `/fix-issue <issue-number-or-description>`
 

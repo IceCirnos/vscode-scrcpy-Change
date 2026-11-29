@@ -66,7 +66,7 @@ interface DisplaySession {
     lastPts: number;
 }
 
-const SERVER_PATH = '/data/local/tmp/scrcpy-server.jar';
+const SERVER_PATH = '/data/local/tmp/scrcpy-enhanced-server.jar';
 
 export class ScrcpyService {
     /** How long a video stream may go quiet before the watchdog reports a stall. */

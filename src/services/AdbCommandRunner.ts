@@ -124,9 +124,11 @@ export class AdbCommandRunner {
     ): Promise<AdbCommandResult> {
         // A cancellable/streaming command needs a process we can kill and output we
         // can forward as it arrives. The socket backend offers neither, so callers
-        // that pass cancellation hooks intentionally use the spawn backend.
+        // that pass cancellation hooks intentionally use the spawn backend. `-t`
+        // gives the device command a PTY, which lets a later Ctrl-C reach the
+        // foreground process (a plain `adb.kill()` only closes the client).
         if (options?.signal || options?.onOutput) {
-            return this.spawnAdb(['-s', deviceId, 'shell', ...command], timeoutMs, options);
+            return this.spawnAdb(['-s', deviceId, 'shell', '-t', ...command], timeoutMs, options);
         }
 
         const socket = this.findSocket(deviceId);
@@ -150,22 +152,23 @@ export class AdbCommandRunner {
             throw new Error(l10n.t('No command specified'));
         }
         const command = args.map(posixQuote).join(' ');
-        return this.spawnAdb(['-s', deviceId, 'shell', command], undefined, options);
+        return this.spawnAdb(['-s', deviceId, 'shell', '-t', command], undefined, options);
     }
 
     /**
-     * Runs a command by opening `adb -s <device> shell -T` and writing the text to
+     * Runs a command by opening `adb -s <device> shell -t` and writing the text to
      * its stdin. Unlike `shellDetailed`, the command text is never an argv element,
      * so no host shell (cmd/PowerShell) or adb CLI argument joining can rewrite
-     * quotes, redirection or escape sequences. `-T` skips PTY allocation, which
-     * also keeps input echo out of the captured output.
+     * quotes, redirection or escape sequences. The PTY lets an abort send Ctrl-C
+     * to the device-side foreground process; `stty -echo` keeps the typed command
+     * out of the captured output.
      */
     static async shellInteractive(
         deviceId: string,
         command: string,
         options?: ShellExecutionOptions
     ): Promise<AdbCommandResult> {
-        return this.spawnShellStdin(['-s', deviceId, 'shell', '-T'], command, options);
+        return this.spawnShellStdin(deviceId, ['-s', deviceId, 'shell', '-t'], command, options);
     }
 
     /**
@@ -241,17 +244,30 @@ export class AdbCommandRunner {
             const stdoutChunks: Buffer[] = [];
             const stderrChunks: Buffer[] = [];
             let settled = false;
-            let timer: NodeJS.Timeout | null = null;
+            let timeoutTimer: NodeJS.Timeout | null = null;
+            let forceKillTimer: NodeJS.Timeout | null = null;
             let onAbort: (() => void) | undefined;
+
+            const outputText = (chunks: readonly Buffer[]): string =>
+                Buffer.concat(chunks).toString('utf8').replace(/\r\n/g, '\n');
+
+            const clearForceKillTimer = (): void => {
+                if (forceKillTimer) {
+                    clearTimeout(forceKillTimer);
+                    forceKillTimer = null;
+                }
+            };
 
             const finish = (fn: () => void) => {
                 if (settled) {
                     return;
                 }
                 settled = true;
-                if (timer) {
-                    clearTimeout(timer);
+                if (timeoutTimer) {
+                    clearTimeout(timeoutTimer);
+                    timeoutTimer = null;
                 }
+                clearForceKillTimer();
                 if (options?.signal && onAbort) {
                     options.signal.removeEventListener('abort', onAbort);
                 }
@@ -259,14 +275,41 @@ export class AdbCommandRunner {
             };
 
             const stoppedResult = (): AdbCommandResult => ({
-                stdout: Buffer.concat(stdoutChunks).toString('utf8'),
-                stderr: this.withStoppedMessage(Buffer.concat(stderrChunks).toString('utf8')),
+                stdout: outputText(stdoutChunks),
+                stderr: this.withStoppedMessage(outputText(stderrChunks)),
                 exitCode: 130,
                 stopped: true,
             });
 
+            // A PTY-backed shell command sees this as SIGINT. The timer is a
+            // fallback for commands that ignore it or for non-shell adb calls.
+            const sendInterrupt = (): void => {
+                if (!adb.stdin || adb.stdin.destroyed) {
+                    return;
+                }
+                try {
+                    adb.stdin.write('\u0003');
+                } catch {
+                    // stdin may have closed between the check and the write.
+                }
+            };
+
+            const scheduleForceKill = (): void => {
+                if (forceKillTimer) {
+                    return;
+                }
+                forceKillTimer = setTimeout(() => {
+                    forceKillTimer = null;
+                    try {
+                        adb.kill();
+                    } catch {
+                        // The process may already have exited.
+                    }
+                }, 250);
+            };
+
             if (timeoutMs !== undefined) {
-                timer = setTimeout(() => {
+                timeoutTimer = setTimeout(() => {
                     if (settled) {
                         return;
                     }
@@ -289,14 +332,19 @@ export class AdbCommandRunner {
                 if (settled) {
                     return;
                 }
-                try {
-                    adb.kill();
-                } catch {
-                    // The process may already have exited.
+                // Resolve right away: waiting for the device process to exit is
+                // exactly what made the Stop button feel blocked for `logcat`.
+                settled = true;
+                if (timeoutTimer) {
+                    clearTimeout(timeoutTimer);
+                    timeoutTimer = null;
                 }
-                // Resolve instead of rejecting: the user still wants the output
-                // collected so far, including anything written just before stop.
-                finish(() => resolve(stoppedResult()));
+                if (options?.signal && onAbort) {
+                    options.signal.removeEventListener('abort', onAbort);
+                }
+                sendInterrupt();
+                scheduleForceKill();
+                resolve(stoppedResult());
             };
             if (options?.signal) {
                 if (options.signal.aborted) {
@@ -321,50 +369,89 @@ export class AdbCommandRunner {
                 options?.onOutput?.({ stream: 'stderr', text: data.toString() });
             });
 
+            // A closed stdin must not turn into an unhandled EPIPE later.
+            adb.stdin?.on('error', () => {});
+
             adb.on('close', (code) => {
+                clearForceKillTimer();
                 finish(() =>
                     resolve({
-                        stdout: Buffer.concat(stdoutChunks).toString('utf8'),
-                        stderr: Buffer.concat(stderrChunks).toString('utf8'),
+                        stdout: outputText(stdoutChunks),
+                        stderr: outputText(stderrChunks),
                         exitCode: code ?? 0,
                     })
                 );
             });
 
             adb.on('error', (err) => {
+                clearForceKillTimer();
                 finish(() => reject(new Error(l10n.t('ADB command error: {0}', err.message))));
             });
         });
     }
 
     /**
-     * One-shot interactive shell: feed the exact command text to `adb shell`
-     * stdin and wait for a unique end marker printed by the device shell.
+     * One-shot interactive shell: feed the exact command text to `adb shell -t`
+     * stdin and wait for a unique end marker printed by the device shell. The PTY
+     * is what makes an abort useful: Ctrl-C reaches the running process instead of
+     * only killing the adb client.
      */
     private static spawnShellStdin(
+        deviceId: string,
         args: readonly string[],
         command: string,
         options?: ShellExecutionOptions
     ): Promise<AdbCommandResult> {
-        const token = `__VSCODE_SCRCPY_DONE_${Math.random().toString(36).slice(2)}_${Date.now()}__`;
-        // `(?:^|\r?\n)` also matches when the command's own output has no trailing
-        // newline, so `printf abc` cannot swallow the marker.
-        const marker = new RegExp(`(?:^|\\r?\\n)${token}:(\\d+)\\r?\\n`);
+        const deviceTag = deviceId.replace(/[^A-Za-z0-9_]/g, '_');
+        const token = `__VSCODE_SCRCPY_DONE_${deviceTag}_${Math.random().toString(36).slice(2)}_${Date.now()}__`;
+        // No line anchor: a command such as `printf abc` may leave the cursor on
+        // the same line when the marker is appended.
+        const marker = new RegExp(`${token}:(\\d+)`);
+        const markerTailLimit = 8192;
 
         return new Promise((resolve, reject) => {
             const adb = spawn(AdbPathResolver.getAdbCommand(), [...args], { windowsHide: true });
-            let stdout = '';
-            let stderr = '';
+            const stdoutChunks: Buffer[] = [];
+            const stderrChunks: Buffer[] = [];
+            let stdoutTail = '';
             let settled = false;
+            let forceKillTimer: NodeJS.Timeout | null = null;
             let onAbort: (() => void) | undefined;
+
+            const outputText = (chunks: readonly Buffer[]): string =>
+                Buffer.concat(chunks).toString('utf8').replace(/\r\n/g, '\n');
+
+            const cleanStdout = (): string => {
+                const full = outputText(stdoutChunks);
+                const match = marker.exec(full);
+                const beforeMarker = match ? full.slice(0, match.index) : full;
+                return beforeMarker.replace(/\r?\n$/, '');
+            };
+
+            const clearForceKillTimer = (): void => {
+                if (forceKillTimer) {
+                    clearTimeout(forceKillTimer);
+                    forceKillTimer = null;
+                }
+            };
+
+            const detachAbort = (): void => {
+                if (options?.signal && onAbort) {
+                    options.signal.removeEventListener('abort', onAbort);
+                }
+            };
 
             const finish = (fn: () => void) => {
                 if (settled) {
                     return;
                 }
                 settled = true;
-                if (options?.signal && onAbort) {
-                    options.signal.removeEventListener('abort', onAbort);
+                clearForceKillTimer();
+                detachAbort();
+                try {
+                    adb.stdin?.end();
+                } catch {
+                    // stdin may already be closed.
                 }
                 try {
                     adb.kill();
@@ -374,14 +461,47 @@ export class AdbCommandRunner {
                 fn();
             };
 
-            const stoppedResult = (): AdbCommandResult => ({
-                stdout: stdout.replace(/\r\n/g, '\n').trim(),
-                stderr: this.withStoppedMessage(stderr),
-                exitCode: 130,
-                stopped: true,
-            });
+            const sendInterrupt = (): void => {
+                if (!adb.stdin || adb.stdin.destroyed) {
+                    return;
+                }
+                try {
+                    adb.stdin.write('\u0003');
+                } catch {
+                    // stdin may have closed between the check and the write.
+                }
+            };
 
-            onAbort = () => finish(() => resolve(stoppedResult()));
+            const scheduleForceKill = (): void => {
+                if (forceKillTimer) {
+                    return;
+                }
+                forceKillTimer = setTimeout(() => {
+                    forceKillTimer = null;
+                    try {
+                        adb.kill();
+                    } catch {
+                        // The process may already have exited.
+                    }
+                }, 250);
+            };
+
+            onAbort = () => {
+                if (settled) {
+                    return;
+                }
+                settled = true;
+                detachAbort();
+                // Keep stdin open long enough for Ctrl-C to travel over the PTY.
+                sendInterrupt();
+                scheduleForceKill();
+                resolve({
+                    stdout: cleanStdout(),
+                    stderr: this.withStoppedMessage(outputText(stderrChunks)),
+                    exitCode: 130,
+                    stopped: true,
+                });
+            };
             if (options?.signal) {
                 if (options.signal.aborted) {
                     onAbort();
@@ -391,18 +511,14 @@ export class AdbCommandRunner {
             }
 
             const checkMarker = () => {
-                const match = marker.exec(stdout);
+                const match = marker.exec(stdoutTail);
                 if (!match) {
                     return;
                 }
-                const clean = stdout
-                    .slice(0, match.index)
-                    .replace(/\r\n/g, '\n')
-                    .replace(/\n$/, '');
                 finish(() =>
                     resolve({
-                        stdout: clean,
-                        stderr: stderr.replace(/\r\n/g, '\n').trim(),
+                        stdout: cleanStdout(),
+                        stderr: outputText(stderrChunks).trim(),
                         exitCode: Number(match[1]),
                     })
                 );
@@ -413,7 +529,8 @@ export class AdbCommandRunner {
                     return;
                 }
                 const text = data.toString();
-                stdout += text;
+                stdoutChunks.push(data);
+                stdoutTail = (stdoutTail + text).slice(-markerTailLimit);
                 options?.onOutput?.({ stream: 'stdout', text });
                 checkMarker();
             });
@@ -422,19 +539,21 @@ export class AdbCommandRunner {
                     return;
                 }
                 const text = data.toString();
-                stderr += text;
+                stderrChunks.push(data);
                 options?.onOutput?.({ stream: 'stderr', text });
             });
             adb.on('close', (code) => {
+                clearForceKillTimer();
                 finish(() =>
                     resolve({
-                        stdout: stdout.replace(/\r\n/g, '\n').trim(),
-                        stderr: stderr.replace(/\r\n/g, '\n').trim(),
+                        stdout: cleanStdout(),
+                        stderr: outputText(stderrChunks).trim(),
                         exitCode: code ?? 0,
                     })
                 );
             });
             adb.on('error', (err) => {
+                clearForceKillTimer();
                 finish(() => reject(new Error(l10n.t('ADB command error: {0}', err.message))));
             });
 
@@ -444,8 +563,9 @@ export class AdbCommandRunner {
             }
             // A closed stdin must not turn into an unhandled EPIPE later.
             adb.stdin.on('error', () => {});
-            adb.stdin.write(`${command}\necho ${token}:$?\n`);
-            adb.stdin.end();
+            // Disable echo so the typed command and marker do not appear in stdout.
+            // stdin is deliberately left open: an abort needs it for Ctrl-C.
+            adb.stdin.write(`stty -echo 2>/dev/null\n${command}\necho ${token}:$?\n`);
         });
     }
 

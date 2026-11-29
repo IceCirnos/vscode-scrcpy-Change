@@ -64,11 +64,19 @@ export default function ShellLogsApp() {
                 setSuggestions(message.suggestions);
                 break;
             case 'shell-progress':
-                setShellProgress({
-                    command: message.command,
-                    stdout: message.stdout,
-                    stderr: message.stderr,
-                });
+                if (message.append) {
+                    setShellProgress((previous) => ({
+                        command: message.command,
+                        stdout: (previous?.stdout ?? '') + message.stdout,
+                        stderr: (previous?.stderr ?? '') + message.stderr,
+                    }));
+                } else {
+                    setShellProgress({
+                        command: message.command,
+                        stdout: message.stdout,
+                        stderr: message.stderr,
+                    });
+                }
                 break;
             case 'shell-output':
                 setShellResult(message.result);

@@ -1,6 +1,6 @@
 # Code Review
 
-Perform a comprehensive code review of recent changes in the VS Code Scrcpy extension.
+Perform a comprehensive code review of recent changes in the VS Code Scrcpy Enhanced extension.
 
 ## Steps
 

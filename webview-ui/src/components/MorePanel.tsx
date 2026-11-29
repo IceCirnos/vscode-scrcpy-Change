@@ -18,6 +18,7 @@ import {
     Coffee,
     Moon,
     Sun,
+    Clock,
 } from 'lucide-react';
 import { vscode } from '../vscode';
 import { t } from '../i18n';
@@ -39,6 +40,14 @@ interface MorePanelProps {
     onDarkModeChange: (value: boolean) => void;
     /** Screen-power commands follow the focused display, like keyboard input. */
     activeDisplayId?: number;
+    clockEnabled: boolean;
+    clockShowSeconds: boolean;
+    clockFontSize: number;
+    clockOpacity: number;
+    onClockEnabledChange: (value: boolean) => void;
+    onClockShowSecondsChange: (value: boolean) => void;
+    onClockFontSizeChange: (value: number) => void;
+    onClockOpacityChange: (value: number) => void;
 }
 
 export function MorePanel({
@@ -53,6 +62,14 @@ export function MorePanel({
     darkMode,
     onDarkModeChange,
     activeDisplayId,
+    clockEnabled,
+    clockShowSeconds,
+    clockFontSize,
+    clockOpacity,
+    onClockEnabledChange,
+    onClockShowSecondsChange,
+    onClockFontSizeChange,
+    onClockOpacityChange,
 }: MorePanelProps) {
     const [selectedApkPaths, setSelectedApkPaths] = useState<string[]>([]);
     // All switches are on by default, matching the previous -r behaviour plus
@@ -754,6 +771,97 @@ export function MorePanel({
                             </span>
                         </button>
                     </div>
+                </div>
+
+                {/* Divider */}
+                <div
+                    style={{
+                        height: 1,
+                        background: 'var(--vsc-border)',
+                        margin: '16px 0',
+                    }}
+                />
+
+                {/* Floating Clock */}
+                <div>
+                    <button
+                        type="button"
+                        className="setting-item"
+                        aria-pressed={clockEnabled}
+                        onClick={() => onClockEnabledChange(!clockEnabled)}
+                    >
+                        <span className="setting-info">
+                            <Clock size={16} className="setting-icon" />
+                            <span>
+                                <span className="setting-label">{t('Floating Clock')}</span>
+                                <span
+                                    style={{
+                                        display: 'block',
+                                        fontSize: 10,
+                                        color: 'var(--vsc-text-muted)',
+                                    }}
+                                >
+                                    {t('Show a draggable clock over the mirror')}
+                                </span>
+                            </span>
+                        </span>
+                        <span
+                            className={`toggle-switch${clockEnabled ? ' active' : ''}`}
+                            aria-hidden="true"
+                        >
+                            <span className="toggle-knob" />
+                        </span>
+                    </button>
+
+                    {clockEnabled && (
+                        <div className="clock-options">
+                            <label className="clock-option-row">
+                                <span>{t('Show seconds')}</span>
+                                <input
+                                    type="checkbox"
+                                    checked={clockShowSeconds}
+                                    onChange={(event) =>
+                                        onClockShowSecondsChange(event.target.checked)
+                                    }
+                                    style={{ accentColor: 'var(--vsc-blue)' }}
+                                />
+                            </label>
+                            <label className="clock-slider-row">
+                                <span className="clock-slider-label">
+                                    <span>{t('Font size')}</span>
+                                    <span>{t('{0}px', clockFontSize)}</span>
+                                </span>
+                                <input
+                                    type="range"
+                                    min={12}
+                                    max={48}
+                                    step={1}
+                                    value={clockFontSize}
+                                    onChange={(event) =>
+                                        onClockFontSizeChange(Number(event.target.value))
+                                    }
+                                    style={{ accentColor: 'var(--vsc-blue)' }}
+                                />
+                            </label>
+                            <label className="clock-slider-row">
+                                <span className="clock-slider-label">
+                                    <span>{t('Background opacity')}</span>
+                                    <span>{t('{0}%', Math.round(clockOpacity * 100))}</span>
+                                </span>
+                                <input
+                                    type="range"
+                                    min={10}
+                                    max={100}
+                                    step={5}
+                                    value={Math.round(clockOpacity * 100)}
+                                    onChange={(event) =>
+                                        onClockOpacityChange(Number(event.target.value) / 100)
+                                    }
+                                    style={{ accentColor: 'var(--vsc-blue)' }}
+                                />
+                            </label>
+                        </div>
+                    )}
                 </div>
             </div>
         </div>
