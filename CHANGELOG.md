@@ -21,9 +21,9 @@ mirror can show a configurable floating clock.
 - Mirrors can be moved into a separate VS Code window, and right-clicking the video
   surface sends Back to the focused display.
 - Display selection, navigation, and screen-power commands follow the active display.
-- The scrcpy server jar is re-pushed before every display starts. scrcpy's cleanup
-  process unlinks the jar immediately, so a single push made later displays fail
-  with `scrcpy server exited prematurely`.
+- Each display uses its own scrcpy server jar path, re-pushed before every start.
+  scrcpy's cleanup process unlinks its jar immediately, so sharing one path made
+  later displays fail with `scrcpy server exited prematurely` or a bare `Aborted`.
 
 ### 🛠️ Toolbar Tools
 

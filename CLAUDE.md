@@ -159,7 +159,7 @@ See [webview-ui/CLAUDE.md](webview-ui/CLAUDE.md) for detailed React patterns.
 
 ### Assets
 
-- **[assets/scrcpy-server](assets/scrcpy-server)** - Scrcpy server binary (pushed to `/data/local/tmp/scrcpy-enhanced-server.jar`)
+- **[assets/scrcpy-server](assets/scrcpy-server)** - Scrcpy server binary (pushed to `/data/local/tmp/scrcpy-enhanced-server-<displayId>.jar`; probing uses `scrcpy-enhanced-server-probe.jar`)
 - **[media/](media/)** - Compiled webview output + static HTML
 - **[images/](images/)** - Extension icons and screenshots
 

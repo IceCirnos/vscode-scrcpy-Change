@@ -70,7 +70,15 @@ interface DisplaySession {
     lastPts: number;
 }
 
-const SERVER_PATH = '/data/local/tmp/scrcpy-enhanced-server.jar';
+const SERVER_PATH_PREFIX = '/data/local/tmp/scrcpy-enhanced-server';
+// Each server process deletes its own jar immediately after launch. Use a
+// different path per display (and for probing) so one instance's cleanup can
+// never remove the jar another instance is about to load.
+const PROBE_SERVER_PATH = `${SERVER_PATH_PREFIX}-probe.jar`;
+
+function displayServerPath(displayId: number): string {
+    return `${SERVER_PATH_PREFIX}-${displayId}.jar`;
+}
 
 /** Include the device-side server log when the server exits before connecting. */
 function describeScrcpyError(error: unknown): string {
@@ -135,13 +143,13 @@ export class ScrcpyService {
             }
 
             adb = await server.createAdb(selectedDevice);
-            await this.pushServer(adb);
+            await this.pushServer(adb, PROBE_SERVER_PATH);
 
             // getDisplays mutates its options, so it must never receive one of
             // the live session options.
             const displays: ScrcpyDisplay[] = await AdbScrcpyClient.getDisplays(
                 adb,
-                SERVER_PATH,
+                PROBE_SERVER_PATH,
                 this.createOptions(0)
             );
 
@@ -232,7 +240,7 @@ export class ScrcpyService {
         this.unregisterSocket = AdbCommandRunner.registerSocket(selectedDevice.serial, this.adb);
     }
 
-    private async pushServer(adb: Adb): Promise<void> {
+    private async pushServer(adb: Adb, devicePath: string): Promise<void> {
         // Read the server file from assets folder (cross-platform)
         const serverPath = path.join(this.extensionPath, 'assets', 'scrcpy-server');
         const serverBuffer = fs.readFileSync(serverPath);
@@ -245,9 +253,9 @@ export class ScrcpyService {
             },
         });
 
-        // The library defaults to its own hardcoded path. Pass the fork path so
-        // the pushed file and the path used by start()/getDisplays() match.
-        await AdbScrcpyClient.pushServer(adb, serverStream, SERVER_PATH);
+        // The library defaults to its own hardcoded path. Pass the exact path
+        // that start()/getDisplays() will use, including the display suffix.
+        await AdbScrcpyClient.pushServer(adb, serverStream, devicePath);
     }
 
     private createOptions(displayId: number): AdbScrcpyOptions3_3_3<true> {
@@ -337,18 +345,18 @@ export class ScrcpyService {
             throw new Error(l10n.t('ADB not connected'));
         }
 
-        // scrcpy's cleanup process unlinks the server jar as soon as it starts.
-        // Every display launch therefore needs a fresh copy: pushing only once
-        // during connect() makes every display after the first fail because its
-        // CLASSPATH no longer exists. This is why multiple displays must still
-        // be started one at a time, but each with its own push.
+        // Each scrcpy server unlinks its own jar immediately after launch. Give
+        // every display a separate path and re-push it for every start, so a
+        // previously started display can never delete this one's jar and make
+        // app_process abort with a bare "Aborted" message.
+        const deviceServerPath = displayServerPath(displayId);
         this.events.onProgress?.('pushing-server');
-        await this.pushServer(this.adb);
+        await this.pushServer(this.adb, deviceServerPath);
 
         this.events.onProgress?.('starting');
         const client = await AdbScrcpyClient.start(
             this.adb,
-            SERVER_PATH,
+            deviceServerPath,
             this.createOptions(displayId)
         );
 

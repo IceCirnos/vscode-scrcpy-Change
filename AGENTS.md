@@ -3,7 +3,7 @@
 ## Fork identity
 
 - Extension ID is `scrcpy-fork.vscode-scrcpy-enhanced`; every contributed command uses the `scrcpyEnhanced.*` prefix and the sidebar is `scrcpyEnhancedSidebar`. This lets the fork coexist with the original `KarthikAradhya.vscode-scrcpy` in the same VS Code.
-- Fork-scoped device artifacts: `/data/local/tmp/scrcpy-enhanced-server.jar`, `.scrcpy-enhanced-screenrecord.pid`, and `.vscode/scrcpy-enhanced-shell-commands.jsonc`. Do not reuse the original plugin's paths.
+- Fork-scoped device artifacts: `/data/local/tmp/scrcpy-enhanced-server-<displayId>.jar`, `/data/local/tmp/scrcpy-enhanced-server-probe.jar`, `.scrcpy-enhanced-screenrecord.pid`, and `.vscode/scrcpy-enhanced-shell-commands.jsonc`. Do not reuse the original plugin's paths.
 
 ## Setup and verification
 
@@ -23,7 +23,7 @@
 - `media/webview.html` is a template: each view/panel replaces `{{viewMode}}` (`sidebar` or `panel`) and `{{initialState}}`. View selection comes from injected `window.__VSCODE_SCRCPY_INITIAL_STATE__ = { view: 'fileManager' | 'shellLogs' | 'logcat' }`; the `document.body.dataset.viewMode` routing described in `webview-ui/CLAUDE.md` is stale.
 - Vite contract: `base: './'`, output `../media/build/`, fixed `webview.js`/`webview.css`, hashed lazy chunks in `chunks/`. Do not rename outputs without updating `media/webview.html` and every view/panel HTML builder. Importing shared components through the `../components` barrel from a lazy app chunk defeats the code split; `type="module"` on the entry script is required.
 - Video crosses the boundary as transferred `ArrayBuffer`s (`video-config` / `video` / `video-reset`). SPS+PPS are prepended to every keyframe, and no non-keyframe is forwarded during a gap—including webview-reported backpressure gaps. Host-side gating lives in `src/services/VideoFrameForwarder.ts`, not in panels/views.
-- One-shot ADB calls go through `src/services/AdbCommandRunner.ts`: the live mirror socket when a session owns the device, spawned `adb` otherwise. Do not spawn from services or retry across backends. The ADB server is `127.0.0.1:5037`; `assets/scrcpy-server` is pushed to `/data/local/tmp/scrcpy-enhanced-server.jar`. The scrcpy server's cleanup process unlinks that jar immediately after launch, so `ScrcpyService.startDisplay()` must push a fresh copy before every display starts; pushing once in `connect()` makes all displays after the first exit prematurely.
+- One-shot ADB calls go through `src/services/AdbCommandRunner.ts`: the live mirror socket when a session owns the device, spawned `adb` otherwise. Do not spawn from services or retry across backends. The ADB server is `127.0.0.1:5037`; `assets/scrcpy-server` is pushed to `/data/local/tmp/scrcpy-enhanced-server-<displayId>.jar` (and `scrcpy-enhanced-server-probe.jar` for display enumeration). The scrcpy server's cleanup process unlinks its own jar immediately after launch, so each display must use a distinct path and `ScrcpyService.startDisplay()` must re-push it; sharing one path makes later displays exit prematurely or abort with a bare `Aborted` message.
 - Keep `ESBUILD_WATCH_START` / `ESBUILD_WATCH_READY` logs in `esbuild.js`; `.vscode/tasks.json` uses them as background watch readiness markers.
 - `.vscodeignore` must keep `**/*.map` excluded and must not reintroduce a `!dist/**` include—a prior negation shipped an ~894 KB source map.
 
