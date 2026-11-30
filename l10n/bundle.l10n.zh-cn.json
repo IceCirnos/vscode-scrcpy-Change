@@ -109,6 +109,7 @@
     "Scrcpy Error: {0}": "Scrcpy 错误：{0}",
     "Scrcpy client error:": "Scrcpy 客户端错误：",
     "Scrcpy is already running": "Scrcpy 已在运行",
+    "Scrcpy server output: {0}": "Scrcpy 服务端输出：{0}",
     "Screenshot": "屏幕截图",
     "Screenshot copied to clipboard": "截图已复制到剪贴板",
     "Select APK(s)": "选择 APK 文件",

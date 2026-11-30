@@ -1,7 +1,11 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { Adb, AdbServerClient } from '@yume-chan/adb';
-import { AdbScrcpyClient, AdbScrcpyOptions3_3_3 } from '@yume-chan/adb-scrcpy';
+import {
+    AdbScrcpyClient,
+    AdbScrcpyExitedError,
+    AdbScrcpyOptions3_3_3,
+} from '@yume-chan/adb-scrcpy';
 import { AdbServerNodeTcpConnector } from '@yume-chan/adb-server-node-tcp';
 import {
     AndroidKeyCode,
@@ -67,6 +71,18 @@ interface DisplaySession {
 }
 
 const SERVER_PATH = '/data/local/tmp/scrcpy-enhanced-server.jar';
+
+/** Include the device-side server log when the server exits before connecting. */
+function describeScrcpyError(error: unknown): string {
+    const message = error instanceof Error ? error.message : String(error);
+    if (error instanceof AdbScrcpyExitedError && error.output.length > 0) {
+        const output = error.output.filter(Boolean).join(' | ');
+        if (output) {
+            return `${message} (${l10n.t('Scrcpy server output: {0}', output)})`;
+        }
+    }
+    return message;
+}
 
 export class ScrcpyService {
     /** How long a video stream may go quiet before the watchdog reports a stall. */
@@ -159,7 +175,7 @@ export class ScrcpyService {
             this.isRunning = true;
             await this.setDisplays(this.settings.displayIds ?? displayIds);
         } catch (error) {
-            const errorMessage = error instanceof Error ? error.message : String(error);
+            const errorMessage = describeScrcpyError(error);
             console.error(l10n.t('Failed to start scrcpy: {0}', errorMessage));
             this.events.onError(l10n.t('Failed to start scrcpy: {0}', errorMessage));
             this.stop();
@@ -179,7 +195,7 @@ export class ScrcpyService {
         try {
             await this.setDisplays(displayIds);
         } catch (error) {
-            const errorMessage = error instanceof Error ? error.message : String(error);
+            const errorMessage = describeScrcpyError(error);
             this.events.onError(l10n.t('Failed to update displays: {0}', errorMessage));
         }
     }
@@ -214,9 +230,6 @@ export class ScrcpyService {
         // multiplexes streams - so every other service's one-shot commands can
         // ride it instead of spawning their own adb client.
         this.unregisterSocket = AdbCommandRunner.registerSocket(selectedDevice.serial, this.adb);
-
-        this.events.onProgress?.('pushing-server');
-        await this.pushServer(this.adb);
     }
 
     private async pushServer(adb: Adb): Promise<void> {
@@ -299,7 +312,7 @@ export class ScrcpyService {
                 await this.startDisplay(displayId);
                 this.events.onDisplayConnected?.(displayId);
             } catch (error) {
-                const errorMessage = error instanceof Error ? error.message : String(error);
+                const errorMessage = describeScrcpyError(error);
                 this.events.onError(
                     l10n.t('Failed to start display {0}: {1}', displayId, errorMessage)
                 );
@@ -323,6 +336,14 @@ export class ScrcpyService {
         if (!this.adb) {
             throw new Error(l10n.t('ADB not connected'));
         }
+
+        // scrcpy's cleanup process unlinks the server jar as soon as it starts.
+        // Every display launch therefore needs a fresh copy: pushing only once
+        // during connect() makes every display after the first fail because its
+        // CLASSPATH no longer exists. This is why multiple displays must still
+        // be started one at a time, but each with its own push.
+        this.events.onProgress?.('pushing-server');
+        await this.pushServer(this.adb);
 
         this.events.onProgress?.('starting');
         const client = await AdbScrcpyClient.start(
