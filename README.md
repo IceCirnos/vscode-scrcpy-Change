@@ -295,7 +295,7 @@ npm run compile
 也可以直接安装发布包：
 
 ```powershell
-code --install-extension "vscode-scrcpy-enhanced-1.3.0.vsix" --force
+code --install-extension "vscode-scrcpy-enhanced-1.3.1.vsix" --force
 ```
 
 ---
