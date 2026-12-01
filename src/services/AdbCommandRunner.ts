@@ -193,6 +193,20 @@ export class AdbCommandRunner {
         return this.spawnAdb(args, timeoutMs);
     }
 
+    /**
+     * adb warns on stderr when -t is requested but stdin is not a TTY. We need -t
+     * for Ctrl-C delivery, so filter the warning instead of changing transport.
+     */
+    private static readonly PTY_STDERR_NOISE =
+        /Remote PTY will not be allocated because stdin is not a terminal\.\r?\nUse multiple -t options to force remote PTY allocation\.?\r?\n?/g;
+
+    private static filterStderr(text: string): string {
+        if (!text) {
+            return text;
+        }
+        return text.replace(this.PTY_STDERR_NOISE, '');
+    }
+
     private static findSocket(deviceId: string): AdbSocketHandle | null {
         for (const registration of this.sockets) {
             if (registration.deviceId === deviceId) {
@@ -276,7 +290,7 @@ export class AdbCommandRunner {
 
             const stoppedResult = (): AdbCommandResult => ({
                 stdout: outputText(stdoutChunks),
-                stderr: this.withStoppedMessage(outputText(stderrChunks)),
+                stderr: this.withStoppedMessage(this.filterStderr(outputText(stderrChunks))),
                 exitCode: 130,
                 stopped: true,
             });
@@ -366,7 +380,10 @@ export class AdbCommandRunner {
                     return;
                 }
                 stderrChunks.push(data);
-                options?.onOutput?.({ stream: 'stderr', text: data.toString() });
+                const text = this.filterStderr(data.toString());
+                if (text) {
+                    options?.onOutput?.({ stream: 'stderr', text });
+                }
             });
 
             // A closed stdin must not turn into an unhandled EPIPE later.
@@ -377,7 +394,7 @@ export class AdbCommandRunner {
                 finish(() =>
                     resolve({
                         stdout: outputText(stdoutChunks),
-                        stderr: outputText(stderrChunks),
+                        stderr: this.filterStderr(outputText(stderrChunks)),
                         exitCode: code ?? 0,
                     })
                 );
@@ -497,7 +514,7 @@ export class AdbCommandRunner {
                 scheduleForceKill();
                 resolve({
                     stdout: cleanStdout(),
-                    stderr: this.withStoppedMessage(outputText(stderrChunks)),
+                    stderr: this.withStoppedMessage(this.filterStderr(outputText(stderrChunks))),
                     exitCode: 130,
                     stopped: true,
                 });
@@ -518,7 +535,7 @@ export class AdbCommandRunner {
                 finish(() =>
                     resolve({
                         stdout: cleanStdout(),
-                        stderr: outputText(stderrChunks).trim(),
+                        stderr: this.filterStderr(outputText(stderrChunks)).trim(),
                         exitCode: Number(match[1]),
                     })
                 );
@@ -540,14 +557,17 @@ export class AdbCommandRunner {
                 }
                 const text = data.toString();
                 stderrChunks.push(data);
-                options?.onOutput?.({ stream: 'stderr', text });
+                const filtered = this.filterStderr(text);
+                if (filtered) {
+                    options?.onOutput?.({ stream: 'stderr', text: filtered });
+                }
             });
             adb.on('close', (code) => {
                 clearForceKillTimer();
                 finish(() =>
                     resolve({
                         stdout: cleanStdout(),
-                        stderr: outputText(stderrChunks).trim(),
+                        stderr: this.filterStderr(outputText(stderrChunks)).trim(),
                         exitCode: code ?? 0,
                     })
                 );

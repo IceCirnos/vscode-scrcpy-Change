@@ -57,8 +57,11 @@ mirror can show a configurable floating clock.
   environment between runs.
 - Removed the Logcat stream from the ADB Shell page to avoid the page stalling on
   high-volume logs; use the dedicated ADB Logcat tool instead.
-- Shell input and its output now sit together near the top of the page, with history
-  and quick commands below them.
+- Shell input and output are kept in a single sticky console card at the top of the
+  page so long history/custom command lists do not hide the running result. A sticky
+  search bar filters and locates matching custom commands with a highlight.
+- The benign adb stderr warning `Remote PTY will not be allocated because stdin is not
+  a terminal.` is filtered from spawned shell command output.
 - Long-running commands (including custom commands) can be stopped from the page.
   Stop sends Ctrl-C over the command's PTY and resolves immediately instead of
   waiting for the device process to exit; a short fallback timer force-kills the

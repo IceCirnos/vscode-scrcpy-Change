@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Loader2, Square, Terminal } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Loader2, Search, Square, Terminal } from 'lucide-react';
 // Imported by path, not through the barrel: the barrel drags Toolbar, VideoCanvas
 // and the rest into this view's chunk and undoes the code split.
 import { DeviceSelector } from '../components/DeviceSelector';
@@ -43,6 +43,11 @@ export default function ShellLogsApp() {
     const [configError, setConfigError] = useState<string | undefined>(undefined);
     const [history, setHistory] = useState<string[]>([]);
     const [suggestions, setSuggestions] = useState<string[]>([]);
+    const [commandSearch, setCommandSearch] = useState('');
+    const [highlightedCommandId, setHighlightedCommandId] = useState<string | null>(null);
+    const commandRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+    const bodyRef = useRef<HTMLDivElement>(null);
+    const stickyRef = useRef<HTMLDivElement>(null);
 
     const handleMessage = useCallback((message: ExtensionMessage) => {
         switch (message.type) {
@@ -159,6 +164,46 @@ export default function ShellLogsApp() {
         return Array.from(byCategory.entries());
     }, [customCommands]);
 
+    const commandSearchQuery = commandSearch.trim().toLowerCase();
+    const matchedCommandIds = useMemo(() => {
+        if (!commandSearchQuery) {
+            return new Set<string>();
+        }
+        const ids = new Set<string>();
+        for (const command of customCommands) {
+            const haystack =
+                `${command.label} ${command.description} ${command.id} ${command.category}`.toLowerCase();
+            if (haystack.includes(commandSearchQuery)) {
+                ids.add(command.id);
+            }
+        }
+        return ids;
+    }, [customCommands, commandSearchQuery]);
+
+    useEffect(() => {
+        if (!commandSearchQuery) {
+            setHighlightedCommandId(null);
+            return;
+        }
+        const first = customCommands.find((command) => matchedCommandIds.has(command.id));
+        if (!first) {
+            setHighlightedCommandId(null);
+            return;
+        }
+        setHighlightedCommandId(first.id);
+        const element = commandRefs.current.get(first.id);
+        const body = bodyRef.current;
+        const sticky = stickyRef.current;
+        if (!element || !body) {
+            return;
+        }
+        const stickyHeight = sticky?.getBoundingClientRect().height ?? 0;
+        const bodyRect = body.getBoundingClientRect();
+        const elementRect = element.getBoundingClientRect();
+        const targetTop = body.scrollTop + (elementRect.top - bodyRect.top) - stickyHeight - 12;
+        body.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+    }, [commandSearchQuery, matchedCommandIds, customCommands]);
+
     return (
         <div className="sl-root">
             <div className="sl-topbar">
@@ -185,231 +230,256 @@ export default function ShellLogsApp() {
                 </div>
             </div>
 
-            <div className="sl-body">
-                <section className="sl-card sl-shell-card">
-                    <div className="sl-card-header">
-                        <div className="sl-card-title">{t('Shell')}</div>
-                        <div className="sl-card-actions sl-config-actions">
-                            <button
-                                className="sl-btn focus-ring"
-                                onClick={() => postMessage({ command: 'shell-add-custom' })}
-                                type="button"
-                                title={t('Add a custom command and open the JSONC file')}
-                            >
-                                {t('+ New')}
-                            </button>
-                            <button
-                                className="sl-btn focus-ring"
-                                onClick={() => postMessage({ command: 'shell-open-custom-config' })}
-                                type="button"
-                                title={t('Open the JSONC config file')}
-                            >
-                                {t('Edit JSONC')}
-                            </button>
-                            <button
-                                className="sl-btn focus-ring"
-                                onClick={() => postMessage({ command: 'shell-import-custom' })}
-                                type="button"
-                                title={t('Import commands from a JSONC file')}
-                            >
-                                {t('Import')}
-                            </button>
-                            <button
-                                className="sl-btn focus-ring"
-                                onClick={() => postMessage({ command: 'shell-export-custom' })}
-                                type="button"
-                                title={t('Export commands to a JSONC file')}
-                            >
-                                {t('Export')}
-                            </button>
-                            <button
-                                className="sl-btn focus-ring"
-                                onClick={() => postMessage({ command: 'shell-clear-history' })}
-                                type="button"
-                                title={t('Clear history')}
-                            >
-                                {t('Clear history')}
-                            </button>
+            <div ref={bodyRef} className="sl-body">
+                <div ref={stickyRef} className="sl-sticky-top">
+                    <section className="sl-card sl-console-card">
+                        <div className="sl-card-header">
+                            <div className="sl-card-title">{t('Shell')}</div>
+                            <div className="sl-card-actions sl-config-actions">
+                                <button
+                                    className="sl-btn focus-ring"
+                                    onClick={() => postMessage({ command: 'shell-add-custom' })}
+                                    type="button"
+                                    title={t('Add a custom command and open the JSONC file')}
+                                >
+                                    {t('+ New')}
+                                </button>
+                                <button
+                                    className="sl-btn focus-ring"
+                                    onClick={() =>
+                                        postMessage({ command: 'shell-open-custom-config' })
+                                    }
+                                    type="button"
+                                    title={t('Open the JSONC config file')}
+                                >
+                                    {t('Edit JSONC')}
+                                </button>
+                                <button
+                                    className="sl-btn focus-ring"
+                                    onClick={() => postMessage({ command: 'shell-import-custom' })}
+                                    type="button"
+                                    title={t('Import commands from a JSONC file')}
+                                >
+                                    {t('Import')}
+                                </button>
+                                <button
+                                    className="sl-btn focus-ring"
+                                    onClick={() => postMessage({ command: 'shell-export-custom' })}
+                                    type="button"
+                                    title={t('Export commands to a JSONC file')}
+                                >
+                                    {t('Export')}
+                                </button>
+                                <button
+                                    className="sl-btn focus-ring"
+                                    onClick={() => postMessage({ command: 'shell-clear-history' })}
+                                    type="button"
+                                    title={t('Clear history')}
+                                >
+                                    {t('Clear history')}
+                                </button>
+                            </div>
                         </div>
-                    </div>
 
-                    <label
-                        className="sl-shell-mode focus-ring"
-                        title={t('Run after entering adb shell (avoids host escaping issues)')}
-                    >
-                        <input
-                            type="checkbox"
-                            checked={interactiveShell}
-                            onChange={(e) => setInteractiveShell(e.target.checked)}
-                            disabled={!canUseDevice || shellExecuting}
-                        />
-                        <span>{t('Run inside adb shell')}</span>
-                    </label>
+                        <label
+                            className="sl-shell-mode focus-ring"
+                            title={t('Run after entering adb shell (avoids host escaping issues)')}
+                        >
+                            <input
+                                type="checkbox"
+                                checked={interactiveShell}
+                                onChange={(e) => setInteractiveShell(e.target.checked)}
+                                disabled={!canUseDevice || shellExecuting}
+                            />
+                            <span>{t('Run inside adb shell')}</span>
+                        </label>
 
-                    <div className="sl-shell-row">
-                        <input
-                            className="sl-input focus-ring"
-                            placeholder={
-                                canUseDevice
-                                    ? t('e.g. getprop ro.product.model (Enter to run)')
-                                    : t('Select a device to run shell commands')
-                            }
-                            value={shellCommand}
-                            onChange={(e) => {
-                                setShellCommand(e.target.value);
-                                setHistoryIndex(-1);
-                            }}
-                            onKeyDown={(e) => {
-                                if (e.key === 'Enter') {
-                                    e.preventDefault();
-                                    runShell();
+                        <div className="sl-shell-row">
+                            <input
+                                className="sl-input focus-ring"
+                                placeholder={
+                                    canUseDevice
+                                        ? t('e.g. getprop ro.product.model (Enter to run)')
+                                        : t('Select a device to run shell commands')
+                                }
+                                value={shellCommand}
+                                onChange={(e) => {
+                                    setShellCommand(e.target.value);
                                     setHistoryIndex(-1);
-                                    return;
-                                }
-
-                                if (e.key === 'ArrowUp') {
-                                    if (history.length === 0) return;
-                                    e.preventDefault();
-                                    const nextIndex = Math.min(
-                                        historyIndex + 1,
-                                        history.length - 1
-                                    );
-                                    setHistoryIndex(nextIndex);
-                                    setShellCommand(history[nextIndex] ?? '');
-                                    return;
-                                }
-
-                                if (e.key === 'ArrowDown') {
-                                    if (history.length === 0) return;
-                                    e.preventDefault();
-                                    if (historyIndex <= 0) {
+                                }}
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        runShell();
                                         setHistoryIndex(-1);
-                                        setShellCommand('');
                                         return;
                                     }
-                                    const nextIndex = historyIndex - 1;
-                                    setHistoryIndex(nextIndex);
-                                    setShellCommand(history[nextIndex] ?? '');
-                                    return;
-                                }
-                            }}
-                            disabled={!canUseDevice || shellExecuting}
-                        />
-                        <button
-                            className="sl-btn primary focus-ring"
-                            onClick={() => runShell()}
-                            type="button"
-                            title={canUseDevice ? t('Run') : t('Select a device first')}
-                            disabled={!canUseDevice || !shellCommand.trim() || shellExecuting}
-                        >
-                            {shellExecuting ? (
-                                <>
-                                    <Loader2 size={14} className="icon-spin" />
-                                    {t('Running')}
-                                </>
-                            ) : (
-                                t('Run')
-                            )}
-                        </button>
-                        {shellExecuting && (
+
+                                    if (e.key === 'ArrowUp') {
+                                        if (history.length === 0) return;
+                                        e.preventDefault();
+                                        const nextIndex = Math.min(
+                                            historyIndex + 1,
+                                            history.length - 1
+                                        );
+                                        setHistoryIndex(nextIndex);
+                                        setShellCommand(history[nextIndex] ?? '');
+                                        return;
+                                    }
+
+                                    if (e.key === 'ArrowDown') {
+                                        if (history.length === 0) return;
+                                        e.preventDefault();
+                                        if (historyIndex <= 0) {
+                                            setHistoryIndex(-1);
+                                            setShellCommand('');
+                                            return;
+                                        }
+                                        const nextIndex = historyIndex - 1;
+                                        setHistoryIndex(nextIndex);
+                                        setShellCommand(history[nextIndex] ?? '');
+                                        return;
+                                    }
+                                }}
+                                disabled={!canUseDevice || shellExecuting}
+                            />
                             <button
-                                className="sl-btn danger focus-ring"
-                                onClick={stopShell}
+                                className="sl-btn primary focus-ring"
+                                onClick={() => runShell()}
                                 type="button"
-                                title={t('Stop command')}
-                                disabled={shellStopping}
+                                title={canUseDevice ? t('Run') : t('Select a device first')}
+                                disabled={!canUseDevice || !shellCommand.trim() || shellExecuting}
                             >
-                                <Square size={12} fill="currentColor" />
-                                {shellStopping ? t('Stopping…') : t('Stop')}
+                                {shellExecuting ? (
+                                    <>
+                                        <Loader2 size={14} className="icon-spin" />
+                                        {t('Running')}
+                                    </>
+                                ) : (
+                                    t('Run')
+                                )}
                             </button>
+                            {shellExecuting && (
+                                <button
+                                    className="sl-btn danger focus-ring"
+                                    onClick={stopShell}
+                                    type="button"
+                                    title={t('Stop command')}
+                                    disabled={shellStopping}
+                                >
+                                    <Square size={12} fill="currentColor" />
+                                    {shellStopping ? t('Stopping…') : t('Stop')}
+                                </button>
+                            )}
+                        </div>
+
+                        {suggestions.length > 0 && (
+                            <div className="sl-suggestions">
+                                {suggestions.map((s) => (
+                                    <button
+                                        key={s}
+                                        className="sl-suggestion focus-ring"
+                                        onClick={() => {
+                                            setShellCommand(s);
+                                            setHistoryIndex(-1);
+                                        }}
+                                        type="button"
+                                        title={s}
+                                        disabled={!canUseDevice}
+                                    >
+                                        {s}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+
+                        <div className="sl-subtitle">{t('Shell output')}</div>
+                        {shellExecuting && shellProgress ? (
+                            <div className="sl-output live">
+                                <div className="sl-output-meta">
+                                    <span className="sl-mono">{shellProgress.command}</span>
+                                    <span className="sl-muted">
+                                        {shellStopping ? t('Stopping…') : t('Running…')}
+                                    </span>
+                                </div>
+
+                                <div className="sl-output-grid">
+                                    <div>
+                                        <div className="sl-output-label">{t('stdout')}</div>
+                                        <pre className="sl-pre">
+                                            {shellProgress.stdout || t('(empty)')}
+                                        </pre>
+                                    </div>
+                                    <div>
+                                        <div className="sl-output-label">{t('stderr')}</div>
+                                        <pre className="sl-pre error">
+                                            {shellProgress.stderr || t('(empty)')}
+                                        </pre>
+                                    </div>
+                                </div>
+                            </div>
+                        ) : !shellResult ? (
+                            <div className="sl-muted">
+                                {shellExecuting
+                                    ? t('Running…')
+                                    : t('Run a command to see stdout/stderr here.')}
+                            </div>
+                        ) : (
+                            <div className="sl-output">
+                                <div className="sl-output-meta">
+                                    <span className="sl-mono">{shellResult.command}</span>
+                                    <span className="sl-muted">
+                                        {shellResult.stopped && (
+                                            <span className="sl-stopped-badge">{t('Stopped')}</span>
+                                        )}
+                                        {t(
+                                            'exit {0} • {1}ms',
+                                            shellResult.exitCode,
+                                            shellResult.duration
+                                        )}
+                                    </span>
+                                </div>
+
+                                <div className="sl-output-grid">
+                                    <div>
+                                        <div className="sl-output-label">{t('stdout')}</div>
+                                        <pre className="sl-pre">
+                                            {shellResult.stdout || t('(empty)')}
+                                        </pre>
+                                    </div>
+                                    <div>
+                                        <div className="sl-output-label">{t('stderr')}</div>
+                                        <pre className="sl-pre error">
+                                            {shellResult.stderr || t('(empty)')}
+                                        </pre>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+                    </section>
+
+                    <div className="sl-command-search">
+                        <div className="sl-command-search-input-wrap">
+                            <Search size={14} className="sl-command-search-icon" />
+                            <input
+                                className="sl-input sl-command-search-input focus-ring"
+                                placeholder={t('Search custom commands...')}
+                                value={commandSearch}
+                                onChange={(e) => setCommandSearch(e.target.value)}
+                                type="search"
+                            />
+                        </div>
+                        {commandSearchQuery && (
+                            <span className="sl-command-search-count">
+                                {matchedCommandIds.size > 0
+                                    ? t('Found {0} matches', matchedCommandIds.size)
+                                    : t('No matching commands.')}
+                            </span>
                         )}
                     </div>
+                </div>
 
-                    {suggestions.length > 0 && (
-                        <div className="sl-suggestions">
-                            {suggestions.map((s) => (
-                                <button
-                                    key={s}
-                                    className="sl-suggestion focus-ring"
-                                    onClick={() => {
-                                        setShellCommand(s);
-                                        setHistoryIndex(-1);
-                                    }}
-                                    type="button"
-                                    title={s}
-                                    disabled={!canUseDevice}
-                                >
-                                    {s}
-                                </button>
-                            ))}
-                        </div>
-                    )}
-
-                    {/* Output stays directly below the input so results are read in place. */}
-                    <div className="sl-subtitle">{t('Shell output')}</div>
-                    {shellExecuting && shellProgress ? (
-                        <div className="sl-output live">
-                            <div className="sl-output-meta">
-                                <span className="sl-mono">{shellProgress.command}</span>
-                                <span className="sl-muted">
-                                    {shellStopping ? t('Stopping…') : t('Running…')}
-                                </span>
-                            </div>
-
-                            <div className="sl-output-grid">
-                                <div>
-                                    <div className="sl-output-label">{t('stdout')}</div>
-                                    <pre className="sl-pre">
-                                        {shellProgress.stdout || t('(empty)')}
-                                    </pre>
-                                </div>
-                                <div>
-                                    <div className="sl-output-label">{t('stderr')}</div>
-                                    <pre className="sl-pre error">
-                                        {shellProgress.stderr || t('(empty)')}
-                                    </pre>
-                                </div>
-                            </div>
-                        </div>
-                    ) : !shellResult ? (
-                        <div className="sl-muted">
-                            {shellExecuting
-                                ? t('Running…')
-                                : t('Run a command to see stdout/stderr here.')}
-                        </div>
-                    ) : (
-                        <div className="sl-output">
-                            <div className="sl-output-meta">
-                                <span className="sl-mono">{shellResult.command}</span>
-                                <span className="sl-muted">
-                                    {shellResult.stopped && (
-                                        <span className="sl-stopped-badge">{t('Stopped')}</span>
-                                    )}
-                                    {t(
-                                        'exit {0} • {1}ms',
-                                        shellResult.exitCode,
-                                        shellResult.duration
-                                    )}
-                                </span>
-                            </div>
-
-                            <div className="sl-output-grid">
-                                <div>
-                                    <div className="sl-output-label">{t('stdout')}</div>
-                                    <pre className="sl-pre">
-                                        {shellResult.stdout || t('(empty)')}
-                                    </pre>
-                                </div>
-                                <div>
-                                    <div className="sl-output-label">{t('stderr')}</div>
-                                    <pre className="sl-pre error">
-                                        {shellResult.stderr || t('(empty)')}
-                                    </pre>
-                                </div>
-                            </div>
-                        </div>
-                    )}
-
+                <section className="sl-card sl-content-card">
                     <div className="sl-subtitle">{t('History')}</div>
                     <div className="sl-history">
                         {history.length === 0 ? (
@@ -433,7 +503,6 @@ export default function ShellLogsApp() {
                         )}
                     </div>
 
-                    {/* Custom commands are the last section, always at the bottom. */}
                     <div className="sl-subtitle">
                         {t('Custom commands')} ({customCommands.length})
                     </div>
@@ -448,10 +517,21 @@ export default function ShellLogsApp() {
                                     <div className="sl-quick-list">
                                         {cmds.map((command) => {
                                             const count = variableCount(command);
+                                            const isMatch = matchedCommandIds.has(command.id);
+                                            const isLocated = highlightedCommandId === command.id;
                                             return (
                                                 <button
                                                     key={command.id}
-                                                    className="sl-quick-btn focus-ring"
+                                                    ref={(el) => {
+                                                        if (el) {
+                                                            commandRefs.current.set(command.id, el);
+                                                        } else {
+                                                            commandRefs.current.delete(command.id);
+                                                        }
+                                                    }}
+                                                    className={`sl-quick-btn focus-ring${
+                                                        isMatch ? ' match' : ''
+                                                    }${isLocated ? ' located' : ''}`}
                                                     onClick={() =>
                                                         postMessage({
                                                             command: 'shell-run-custom',

@@ -15,8 +15,7 @@
   justify-content: space-between;
   padding: 14px 16px;
   border-bottom: 1px solid var(--vsc-border);
-  background: rgba(22, 27, 34, 0.9);
-  backdrop-filter: blur(12px);
+  background: var(--vsc-bg);
 }
 
 .sl-title {
@@ -72,6 +71,17 @@
   min-height: 0;
 }
 
+.sl-sticky-top {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--vsc-bg);
+  padding-bottom: 2px;
+}
+
 .sl-card {
   background: rgba(28, 33, 40, 0.55);
   border: 1px solid var(--vsc-border);
@@ -84,9 +94,11 @@
   flex: 0 0 auto;
 }
 
-/* One card holds input, output, history and quick commands so the result is
-   read right next to the command that produced it. */
-.sl-shell-card {
+.sl-console-card {
+  height: auto;
+}
+
+.sl-content-card {
   height: auto;
 }
 
@@ -222,6 +234,11 @@
   margin-bottom: 10px;
 }
 
+.sl-console-card .sl-suggestions {
+  max-height: 68px;
+  overflow-y: auto;
+}
+
 .sl-suggestion {
   max-width: 100%;
   border-radius: 999px;
@@ -249,6 +266,42 @@
 .sl-suggestion:disabled:hover {
   color: var(--vsc-text-muted);
   border-color: var(--vsc-border);
+}
+
+.sl-command-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--vsc-border);
+  border-radius: 12px;
+  background: rgba(28, 33, 40, 0.72);
+}
+
+.sl-command-search-input-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.sl-command-search-icon {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--vsc-text-muted);
+  pointer-events: none;
+}
+
+.sl-command-search-input {
+  width: 100%;
+  padding-left: 30px;
+}
+
+.sl-command-search-count {
+  font-size: 11px;
+  color: var(--vsc-text-muted);
+  white-space: nowrap;
 }
 
 .sl-subtitle {
@@ -291,6 +344,7 @@
   padding: 8px 10px;
   cursor: pointer;
   min-height: 52px;
+  scroll-margin-top: 240px;
 }
 
 .sl-quick-btn:hover {
@@ -304,6 +358,17 @@
 
 .sl-quick-btn:disabled:hover {
   border-color: var(--vsc-border);
+}
+
+.sl-quick-btn.match {
+  border-color: rgba(88, 166, 255, 0.45);
+  background: rgba(88, 166, 255, 0.08);
+}
+
+.sl-quick-btn.located {
+  border-color: rgba(88, 166, 255, 0.9);
+  background: rgba(88, 166, 255, 0.16);
+  box-shadow: 0 0 0 1px rgba(88, 166, 255, 0.35);
 }
 
 .sl-quick-label {
@@ -377,6 +442,11 @@
   background: rgba(13, 17, 23, 0.25);
 }
 
+.sl-console-card .sl-output {
+  max-height: min(32vh, 280px);
+  overflow: auto;
+}
+
 .sl-output.live {
   border-color: rgba(88, 166, 255, 0.4);
 }
@@ -423,6 +493,11 @@
     Consolas, 'Liberation Mono', 'Courier New', monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.sl-console-card .sl-pre {
+  max-height: min(18vh, 160px);
+  overflow: auto;
 }
 
 .sl-pre.error {
