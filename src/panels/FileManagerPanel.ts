@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { l10n } from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
+import * as os from 'os';
 import { spawn } from 'child_process';
 import { webviewInitialState } from '../i18n';
 import { DeviceManager } from '../services/DeviceManager';
@@ -81,15 +82,59 @@ export class FileManagerPanel {
                         await this._handleSelectDevice(message.deviceId);
                         break;
                     case 'fm-list-dir':
-                        await this._handleListDir(message.path, message.deviceId);
+                        await this._handleListDir(
+                            message.path,
+                            message.root === true,
+                            message.requestId,
+                            message.deviceId
+                        );
+                        break;
+                    case 'fm-list-tree':
+                        await this._handleListTree(
+                            message.path,
+                            message.root === true,
+                            message.requestId,
+                            message.deviceId
+                        );
+                        break;
+                    case 'fm-check-root':
+                        await this._handleCheckRoot(message.deviceId);
                         break;
                     case 'fm-open-file':
-                        await this._handleOpenFile(message.path, message.deviceId);
+                        await this._handleOpenFile(
+                            message.path,
+                            message.root === true,
+                            message.deviceId
+                        );
                         break;
                     case 'fm-delete':
                         await this._handleDelete(
                             message.path,
                             message.isDir === true,
+                            message.root === true,
+                            message.deviceId
+                        );
+                        break;
+                    case 'fm-export':
+                        await this._handleExport(
+                            message.path,
+                            message.isDir === true,
+                            message.root === true,
+                            message.deviceId
+                        );
+                        break;
+                    case 'fm-import':
+                        await this._handleImport(
+                            message.path,
+                            message.root === true,
+                            message.deviceId
+                        );
+                        break;
+                    case 'fm-duplicate':
+                        await this._handleDuplicate(
+                            message.path,
+                            message.isDir === true,
+                            message.root === true,
                             message.deviceId
                         );
                         break;
@@ -121,18 +166,29 @@ export class FileManagerPanel {
         this._panel.webview.postMessage({ type: 'device-selected', deviceId });
     }
 
-    private async _handleListDir(dirPath: string, requestedDeviceId?: string) {
-        const deviceId =
+    private async _resolveDevice(requestedDeviceId?: string): Promise<string | null> {
+        return (
             requestedDeviceId ||
             this._deviceManager?.getCurrentDeviceId() ||
             (await this._deviceManager?.getPreferredDevice()) ||
-            null;
+            null
+        );
+    }
 
+    private _noDeviceMessage(): string {
+        return l10n.t('No Android device connected. Connect a device (adb devices) and try again.');
+    }
+
+    private async _handleListDir(
+        dirPath: string,
+        root: boolean,
+        requestId: number | undefined,
+        requestedDeviceId?: string
+    ) {
+        const deviceId = await this._resolveDevice(requestedDeviceId);
         if (!deviceId) {
-            const msg = l10n.t(
-                'No Android device connected. Connect a device (adb devices) and try again.'
-            );
-            this._panel.webview.postMessage({ type: 'error', message: msg });
+            const msg = this._noDeviceMessage();
+            this._panel.webview.postMessage({ type: 'error', message: msg, requestId });
             vscode.window.showErrorMessage(msg);
             return;
         }
@@ -140,33 +196,93 @@ export class FileManagerPanel {
         try {
             const normalizedPath =
                 typeof dirPath === 'string' && dirPath.trim() ? dirPath.trim() : '/';
-            const entries = await this._fileService.listDir(deviceId, normalizedPath);
+            const entries = await this._fileService.listDir(deviceId, normalizedPath, root);
             this._panel.webview.postMessage({
                 type: 'fm-dir',
                 deviceId,
                 path: normalizedPath,
                 entries,
+                root,
+                requestId,
             });
         } catch (error) {
             const msg = error instanceof Error ? error.message : String(error);
             this._panel.webview.postMessage({
                 type: 'error',
                 message: l10n.t('Failed to list {0}: {1}', dirPath, msg),
+                requestId,
             });
         }
     }
 
-    private async _handleOpenFile(remotePath: string, requestedDeviceId?: string) {
-        const deviceId =
-            requestedDeviceId ||
-            this._deviceManager?.getCurrentDeviceId() ||
-            (await this._deviceManager?.getPreferredDevice()) ||
-            null;
-
+    private async _handleListTree(
+        dirPath: string,
+        root: boolean,
+        requestId: number | undefined,
+        requestedDeviceId?: string
+    ) {
+        const deviceId = await this._resolveDevice(requestedDeviceId);
         if (!deviceId) {
-            const msg = l10n.t(
-                'No Android device connected. Connect a device (adb devices) and try again.'
-            );
+            this._panel.webview.postMessage({
+                type: 'fm-tree',
+                path: dirPath,
+                entries: [],
+                root,
+                requestId,
+                error: this._noDeviceMessage(),
+            });
+            return;
+        }
+
+        try {
+            const normalizedPath =
+                typeof dirPath === 'string' && dirPath.trim() ? dirPath.trim() : '/';
+            const entries = await this._fileService.listDirs(deviceId, normalizedPath, root);
+            this._panel.webview.postMessage({
+                type: 'fm-tree',
+                deviceId,
+                path: normalizedPath,
+                entries,
+                root,
+                requestId,
+            });
+        } catch (error) {
+            const msg = error instanceof Error ? error.message : String(error);
+            this._panel.webview.postMessage({
+                type: 'fm-tree',
+                path: dirPath,
+                entries: [],
+                root,
+                requestId,
+                error: l10n.t('Failed to list {0}: {1}', dirPath, msg),
+            });
+        }
+    }
+
+    private async _handleCheckRoot(requestedDeviceId?: string) {
+        const deviceId = await this._resolveDevice(requestedDeviceId);
+        if (!deviceId) {
+            this._panel.webview.postMessage({
+                type: 'fm-root-status',
+                available: false,
+                message: this._noDeviceMessage(),
+            });
+            return;
+        }
+
+        const available = await this._fileService.checkRoot(deviceId);
+        this._panel.webview.postMessage({
+            type: 'fm-root-status',
+            deviceId,
+            available,
+            message: available ? undefined : l10n.t('Root access is not available on this device.'),
+        });
+    }
+
+    private async _handleOpenFile(remotePath: string, root: boolean, requestedDeviceId?: string) {
+        const deviceId = await this._resolveDevice(requestedDeviceId);
+        if (!deviceId) {
+            const msg = this._noDeviceMessage();
             this._panel.webview.postMessage({
                 type: 'fm-open-result',
                 success: false,
@@ -200,7 +316,7 @@ export class FileManagerPanel {
                 }
             }
 
-            await this._fileService.pullFile(deviceId, rp, localFsPath);
+            await this._fileService.pullFile(deviceId, rp, localFsPath, root);
 
             // Open in OS default app (Windows will show "Open with..." if no association exists).
             const ok = await vscode.env.openExternal(vscode.Uri.file(localFsPath));
@@ -224,17 +340,15 @@ export class FileManagerPanel {
         }
     }
 
-    private async _handleDelete(remotePath: string, isDir: boolean, requestedDeviceId?: string) {
-        const deviceId =
-            requestedDeviceId ||
-            this._deviceManager?.getCurrentDeviceId() ||
-            (await this._deviceManager?.getPreferredDevice()) ||
-            null;
-
+    private async _handleDelete(
+        remotePath: string,
+        isDir: boolean,
+        root: boolean,
+        requestedDeviceId?: string
+    ) {
+        const deviceId = await this._resolveDevice(requestedDeviceId);
         if (!deviceId) {
-            const msg = l10n.t(
-                'No Android device connected. Connect a device (adb devices) and try again.'
-            );
+            const msg = this._noDeviceMessage();
             this._panel.webview.postMessage({
                 type: 'fm-delete-result',
                 success: false,
@@ -255,7 +369,7 @@ export class FileManagerPanel {
         }
 
         try {
-            await this._fileService.deletePath(deviceId, rp, isDir);
+            await this._fileService.deletePath(deviceId, rp, isDir, root);
             this._panel.webview.postMessage({
                 type: 'fm-delete-result',
                 success: true,
@@ -269,6 +383,242 @@ export class FileManagerPanel {
                 message: msg,
             });
             vscode.window.showErrorMessage(l10n.t('Failed to delete: {0}', msg));
+        }
+    }
+
+    private async _handleExport(
+        remotePath: string,
+        isDir: boolean,
+        root: boolean,
+        requestedDeviceId?: string
+    ) {
+        const deviceId = await this._resolveDevice(requestedDeviceId);
+        if (!deviceId) {
+            const msg = this._noDeviceMessage();
+            this._panel.webview.postMessage({
+                type: 'fm-export-result',
+                success: false,
+                message: msg,
+            });
+            vscode.window.showErrorMessage(msg);
+            return;
+        }
+
+        const rp = typeof remotePath === 'string' ? remotePath.trim() : '';
+        if (!rp) {
+            this._panel.webview.postMessage({
+                type: 'fm-export-result',
+                success: false,
+                message: l10n.t('Missing file path'),
+            });
+            return;
+        }
+
+        let localTarget: string;
+        if (isDir) {
+            const picked = await vscode.window.showOpenDialog({
+                canSelectMany: false,
+                canSelectFiles: false,
+                canSelectFolders: true,
+                openLabel: l10n.t('Select destination folder'),
+            });
+            if (!picked || picked.length === 0) {
+                this._panel.webview.postMessage({
+                    type: 'fm-export-result',
+                    success: false,
+                    cancelled: true,
+                    message: '',
+                });
+                return;
+            }
+            localTarget = picked[0].fsPath;
+        } else {
+            const baseName = path.posix.basename(rp.replace(/\\/g, '/')) || 'export';
+            const safeName = baseName.replace(/[<>:"/\\|?*\x00-\x1F]/g, '_') || 'export';
+            const picked = await vscode.window.showSaveDialog({
+                saveLabel: l10n.t('Save exported file'),
+                defaultUri: vscode.Uri.file(path.join(os.homedir(), safeName)),
+            });
+            if (!picked) {
+                this._panel.webview.postMessage({
+                    type: 'fm-export-result',
+                    success: false,
+                    cancelled: true,
+                    message: '',
+                });
+                return;
+            }
+            localTarget = picked.fsPath;
+        }
+
+        try {
+            const warning = await this._fileService.exportPath(
+                deviceId,
+                rp,
+                localTarget,
+                isDir,
+                root
+            );
+            if (warning) {
+                const message = l10n.t(
+                    'Exported to {0}, but some items could not be read.',
+                    localTarget
+                );
+                this._panel.webview.postMessage({
+                    type: 'fm-export-result',
+                    success: true,
+                    message,
+                });
+                vscode.window.showWarningMessage(message);
+            } else {
+                this._panel.webview.postMessage({
+                    type: 'fm-export-result',
+                    success: true,
+                    message: l10n.t('Exported to {0}.', localTarget),
+                });
+            }
+        } catch (error) {
+            const msg = error instanceof Error ? error.message : String(error);
+            this._panel.webview.postMessage({
+                type: 'fm-export-result',
+                success: false,
+                message: msg,
+            });
+            vscode.window.showErrorMessage(l10n.t('Failed to export: {0}', msg));
+        }
+    }
+
+    private async _handleImport(remoteDir: string, root: boolean, requestedDeviceId?: string) {
+        const deviceId = await this._resolveDevice(requestedDeviceId);
+        if (!deviceId) {
+            const msg = this._noDeviceMessage();
+            this._panel.webview.postMessage({
+                type: 'fm-import-result',
+                success: false,
+                message: msg,
+            });
+            vscode.window.showErrorMessage(msg);
+            return;
+        }
+
+        const dir = typeof remoteDir === 'string' && remoteDir.trim() ? remoteDir.trim() : '/';
+        const mode = await vscode.window.showQuickPick(
+            [
+                {
+                    label: l10n.t('Import files'),
+                    description: l10n.t('One or more files'),
+                    mode: 'files' as const,
+                },
+                {
+                    label: l10n.t('Import folder'),
+                    description: l10n.t('A folder and its contents'),
+                    mode: 'folder' as const,
+                },
+            ],
+            { placeHolder: l10n.t('Import into {0}', dir) }
+        );
+        if (!mode) {
+            this._panel.webview.postMessage({
+                type: 'fm-import-result',
+                success: false,
+                cancelled: true,
+                message: '',
+            });
+            return;
+        }
+
+        const picked =
+            mode.mode === 'files'
+                ? await vscode.window.showOpenDialog({
+                      canSelectMany: true,
+                      canSelectFiles: true,
+                      canSelectFolders: false,
+                      openLabel: l10n.t('Import files'),
+                  })
+                : await vscode.window.showOpenDialog({
+                      canSelectMany: false,
+                      canSelectFiles: false,
+                      canSelectFolders: true,
+                      openLabel: l10n.t('Import folder'),
+                  });
+
+        if (!picked || picked.length === 0) {
+            this._panel.webview.postMessage({
+                type: 'fm-import-result',
+                success: false,
+                cancelled: true,
+                message: '',
+            });
+            return;
+        }
+
+        try {
+            await this._fileService.importPaths(
+                deviceId,
+                dir,
+                picked.map((uri) => uri.fsPath),
+                root
+            );
+            this._panel.webview.postMessage({
+                type: 'fm-import-result',
+                success: true,
+                message: l10n.t('Imported {0} item(s).', picked.length),
+            });
+        } catch (error) {
+            const msg = error instanceof Error ? error.message : String(error);
+            this._panel.webview.postMessage({
+                type: 'fm-import-result',
+                success: false,
+                message: msg,
+            });
+            vscode.window.showErrorMessage(l10n.t('Failed to import: {0}', msg));
+        }
+    }
+
+    private async _handleDuplicate(
+        remotePath: string,
+        isDir: boolean,
+        root: boolean,
+        requestedDeviceId?: string
+    ) {
+        const deviceId = await this._resolveDevice(requestedDeviceId);
+        if (!deviceId) {
+            const msg = this._noDeviceMessage();
+            this._panel.webview.postMessage({
+                type: 'fm-duplicate-result',
+                success: false,
+                message: msg,
+            });
+            vscode.window.showErrorMessage(msg);
+            return;
+        }
+
+        const rp = typeof remotePath === 'string' ? remotePath.trim() : '';
+        if (!rp) {
+            this._panel.webview.postMessage({
+                type: 'fm-duplicate-result',
+                success: false,
+                message: l10n.t('Missing file path'),
+            });
+            return;
+        }
+
+        try {
+            const target = await this._fileService.duplicatePath(deviceId, rp, isDir, root);
+            this._panel.webview.postMessage({
+                type: 'fm-duplicate-result',
+                success: true,
+                path: target,
+                message: l10n.t('Created duplicate: {0}', target),
+            });
+        } catch (error) {
+            const msg = error instanceof Error ? error.message : String(error);
+            this._panel.webview.postMessage({
+                type: 'fm-duplicate-result',
+                success: false,
+                message: msg,
+            });
+            vscode.window.showErrorMessage(l10n.t('Failed to duplicate: {0}', msg));
         }
     }
 
@@ -312,8 +662,6 @@ export class FileManagerPanel {
     }
 
     private _getHtmlForWebview(): string {
-        const fs = require('fs');
-
         const styleUri = this._panel.webview.asWebviewUri(
             vscode.Uri.joinPath(this._extensionUri, 'media', 'build', 'webview.css')
         );

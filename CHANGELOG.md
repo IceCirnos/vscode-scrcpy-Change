@@ -6,6 +6,31 @@
 > `scrcpyEnhanced.*` prefix, and the sidebar is `scrcpyEnhancedSidebar`, so both
 > extensions can be installed and distinguished in the same VS Code.
 
+## [1.4.0] - 2026-12-02
+
+Rebuilds the device file manager as an Explorer-style browser with a lazy folder
+tree, editable address bar, detailed file listing, and root access.
+
+### 🗂️ Device File Manager
+
+- The left sidebar is now a lazy-loading file tree rooted at `/` (Root) and
+  `/sdcard` (Internal storage). Folders are fetched only when expanded, and the
+  current path's ancestors expand automatically while navigating.
+- Added an editable address bar with Back/Forward/Up history and one-click
+  copy-path actions, matching Windows Explorer.
+- The right pane lists modified time and size, with sortable Name/Modified/Size
+  columns. Folders always sort first.
+- Added a Root toggle. It probes the device's `su` dialect (toybox, Magisk, or
+  legacy) once per device, then uses it for browsing, delete, export, and import.
+- Added file/folder export and import, including root-only paths. Root files are
+  streamed with `adb exec-out`; folders are staged under a fork-scoped
+  `/data/local/tmp` directory so the adb sync service can read them.
+- Added duplicate-as-copy for files and folders, with localized `Copy`/`副本`
+  suffixes and collision numbering.
+- Directory exports warn instead of failing when `adb pull` skips unreadable
+  descendants but still copies the readable ones.
+- Protected system roots (`/`, `/sdcard`, `/storage`, ...) cannot be deleted.
+
 ## [1.3.1] - 2026-12-01
 
 ### 🐚 ADB Shell

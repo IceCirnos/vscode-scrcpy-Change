@@ -50,6 +50,10 @@ export interface DeviceFsEntry {
     name: string;
     path: string;
     isDir: boolean;
+    /** Size in bytes, when the device could stat the entry. */
+    size?: number;
+    /** Last modification time in epoch milliseconds. */
+    mtime?: number;
 }
 
 // ===== ADB Shell & Logcat (ShellLogs) =====
@@ -216,9 +220,26 @@ export type WebviewMessage =
     | { command: 'get-device-info' }
     | { command: 'get-device-list' }
     | { command: 'select-device'; deviceId: string }
-    | { command: 'fm-list-dir'; path: string; deviceId?: string }
-    | { command: 'fm-open-file'; path: string; deviceId?: string }
-    | { command: 'fm-delete'; path: string; isDir?: boolean; deviceId?: string }
+    | {
+          command: 'fm-list-dir';
+          path: string;
+          deviceId?: string;
+          root?: boolean;
+          requestId?: number;
+      }
+    | {
+          command: 'fm-list-tree';
+          path: string;
+          deviceId?: string;
+          root?: boolean;
+          requestId?: number;
+      }
+    | { command: 'fm-check-root'; deviceId?: string }
+    | { command: 'fm-open-file'; path: string; deviceId?: string; root?: boolean }
+    | { command: 'fm-delete'; path: string; isDir?: boolean; deviceId?: string; root?: boolean }
+    | { command: 'fm-export'; path: string; isDir?: boolean; deviceId?: string; root?: boolean }
+    | { command: 'fm-import'; path: string; deviceId?: string; root?: boolean }
+    | { command: 'fm-duplicate'; path: string; isDir?: boolean; deviceId?: string; root?: boolean }
     // `refresh` bypasses the extension-side package cache (the UI refresh button)
     | { command: 'get-app-list'; refresh?: boolean }
     | { command: 'get-recent-apps'; refresh?: boolean }
@@ -265,7 +286,7 @@ export type ExtensionMessage =
     | { type: 'video'; displayId: number; k: 0 | 1; pts: number; data: ArrayBuffer }
     // Discard one decoder's state and resync on its next keyframe.
     | { type: 'video-reset'; displayId: number }
-    | { type: 'error'; message: string }
+    | { type: 'error'; message: string; requestId?: number }
     | { type: 'screenshot-data'; data: ArrayBuffer } // PNG bytes, for the clipboard
     // The capture itself failed. The extension has already shown the error; this
     // exists so the webview can stop showing the capture as in flight.
@@ -276,9 +297,39 @@ export type ExtensionMessage =
     | { type: 'device-info'; info: DeviceInfo }
     | { type: 'device-list'; devices: DeviceListItem[] }
     | { type: 'device-selected'; deviceId: string }
-    | { type: 'fm-dir'; deviceId: string; path: string; entries: DeviceFsEntry[] }
+    | {
+          type: 'fm-dir';
+          deviceId: string;
+          path: string;
+          entries: DeviceFsEntry[];
+          root?: boolean;
+          requestId?: number;
+      }
+    | {
+          type: 'fm-tree';
+          deviceId?: string;
+          path: string;
+          entries: DeviceFsEntry[];
+          root?: boolean;
+          requestId?: number;
+          error?: string;
+      }
+    | { type: 'fm-root-status'; deviceId?: string; available: boolean; message?: string }
     | { type: 'fm-open-result'; success: boolean; message: string }
     | { type: 'fm-delete-result'; success: boolean; message: string }
+    | {
+          type: 'fm-export-result';
+          success: boolean;
+          cancelled?: boolean;
+          message: string;
+      }
+    | {
+          type: 'fm-import-result';
+          success: boolean;
+          cancelled?: boolean;
+          message: string;
+      }
+    | { type: 'fm-duplicate-result'; success: boolean; message: string; path?: string }
     | { type: 'app-list'; apps: AppInfo[] }
     | { type: 'recent-apps'; apps: AppInfo[] }
     | { type: 'debug-apps'; apps: AppInfo[] }

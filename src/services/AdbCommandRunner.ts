@@ -1,4 +1,5 @@
 import { spawn } from 'child_process';
+import * as fs from 'fs';
 import { l10n } from 'vscode';
 import { AdbPathResolver } from './AdbPathResolver';
 import { posixQuote } from './shellCommandUtils';
@@ -191,6 +192,112 @@ export class AdbCommandRunner {
      */
     static async host(args: readonly string[], timeoutMs?: number): Promise<AdbCommandResult> {
         return this.spawnAdb(args, timeoutMs);
+    }
+
+    /**
+     * Streams `adb -s <device> exec-out <args>` stdout straight into a local file.
+     *
+     * `exec-out` does not allocate a PTY, so binary data (and the `su`-wrapped
+     * `cat` used to read root-only files) survives intact. The partial file is
+     * removed when the command fails, times out or is cancelled.
+     */
+    static execOutToFile(
+        deviceId: string,
+        args: readonly string[],
+        localPath: string,
+        timeoutMs?: number
+    ): Promise<void> {
+        return new Promise((resolve, reject) => {
+            const adb = spawn(
+                AdbPathResolver.getAdbCommand(),
+                ['-s', deviceId, 'exec-out', ...args],
+                { windowsHide: true }
+            );
+            const file = fs.createWriteStream(localPath);
+            const stderrChunks: Buffer[] = [];
+            let settled = false;
+            let timer: NodeJS.Timeout | null = null;
+
+            const removePartialFile = (): void => {
+                try {
+                    fs.unlink(localPath, () => {
+                        // Ignore: the file may never have been created.
+                    });
+                } catch {
+                    // Ignore.
+                }
+            };
+
+            const clearTimer = (): void => {
+                if (timer) {
+                    clearTimeout(timer);
+                    timer = null;
+                }
+            };
+
+            const fail = (error: Error): void => {
+                if (settled) return;
+                settled = true;
+                clearTimer();
+                try {
+                    adb.kill();
+                } catch {
+                    // The process may already have exited.
+                }
+                file.destroy();
+                removePartialFile();
+                reject(error);
+            };
+
+            file.on('error', fail);
+            adb.stdout.pipe(file);
+            adb.stderr.on('data', (data: Buffer) => {
+                stderrChunks.push(data);
+            });
+            adb.on('error', (err) =>
+                fail(new Error(l10n.t('ADB command error: {0}', err.message)))
+            );
+
+            if (timeoutMs !== undefined) {
+                timer = setTimeout(() => {
+                    if (settled) return;
+                    fail(
+                        new Error(
+                            l10n.t(
+                                'ADB command timed out after {0}ms: {1}',
+                                timeoutMs,
+                                args.join(' ')
+                            )
+                        )
+                    );
+                }, timeoutMs);
+            }
+
+            adb.on('close', (code) => {
+                if (settled) return;
+                settled = true;
+                clearTimer();
+
+                const finalize = (): void => {
+                    if (code === 0) {
+                        resolve();
+                        return;
+                    }
+                    removePartialFile();
+                    const stderr = Buffer.concat(stderrChunks).toString('utf8').trim();
+                    reject(new Error(stderr || l10n.t('ADB command failed')));
+                };
+
+                // `pipe` already ends the stream when stdout closes; calling end()
+                // again is harmless, but the finish event may have fired already.
+                if (file.writableFinished) {
+                    finalize();
+                } else {
+                    file.once('finish', finalize);
+                    file.end();
+                }
+            });
+        });
     }
 
     /**
