@@ -6,6 +6,14 @@
 > `scrcpyEnhanced.*` prefix, and the sidebar is `scrcpyEnhancedSidebar`, so both
 > extensions can be installed and distinguished in the same VS Code.
 
+## [1.4.2] - 2026-12-06
+
+### 🐚 ADB Shell
+
+- Copy output now copies only stdout when the command succeeds without stderr.
+  When stderr is present, the exit code is non-zero, or the command was stopped,
+  it copies the full context: command, status, stdout and stderr.
+
 ## [1.4.1] - 2026-12-06
 
 Refines the Explorer-style device file manager and adds output and terminal

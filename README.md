@@ -125,7 +125,7 @@
 - **两种执行方式**：普通 `adb shell` 命令，以及“在 adb shell 内运行”模式。后者把命令文本写入一次性 `adb -s <device> shell -t` 进程的标准输入，避免 Windows cmd / PowerShell 改写引号、重定向和转义字符
 - **命令历史**：跨会话保留
 - **实时输出与手动停止**：长时间运行的命令（例如 `logcat`、`top`）会持续刷新 stdout/stderr；点击“停止”会通过 PTY 发送 Ctrl-C 并立即结束，不再等待设备进程退出，随后强制终止 adb 客户端作为兜底。实时输出按增量限速转发，避免高日志量阻塞按钮；停止前已捕获的全部输出会保留，结果标记为“已停止”，退出码为 `130`
-- **一键复制输出**：最终结果和实时输出都可复制命令行、退出码/耗时、stdout 和 stderr；空 stderr 会自动隐藏，只有 stdout 时输出区自动铺满
+- **一键复制输出**：正常成功时只复制标准输出；出现 stderr、非零退出码或命令被停止时，复制命令行、退出码/耗时、stdout 和 stderr 的完整内容。空 stderr 会自动隐藏，只有 stdout 时输出区自动铺满
 - **自定义命令搜索**：搜索框和匹配项使用独立的琥珀色样式；按 Enter 会按顺序循环切换匹配项并自动滚动到对应命令
 - **交互终端**：顶部“终端”按钮会在编辑器区域打开系统默认终端，并通过 `ANDROID_SERIAL` 绑定当前设备，PowerShell、cmd、Git Bash、zsh、bash 下 `adb` 命令都会作用于该设备，无需进入 `adb shell`
 - **自定义命令**：原快捷指令已迁移为可编辑的 JSONC 命令，支持分类、导入导出、`{{变量}}` 输入提示、数组 argv + 设备端 POSIX 转义
@@ -305,7 +305,7 @@ npm run compile
 也可以直接安装发布包：
 
 ```powershell
-code --install-extension "vscode-scrcpy-enhanced-1.4.1.vsix" --force
+code --install-extension "vscode-scrcpy-enhanced-1.4.2.vsix" --force
 ```
 
 ---

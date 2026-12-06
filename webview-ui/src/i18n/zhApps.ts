@@ -7,7 +7,7 @@ export const zhApps: Record<string, string> = {
     Collapse: '折叠',
     'Copy failed': '复制失败',
     'Copy output': '复制输出',
-    'Copy stdout and stderr': '复制标准输出和标准错误',
+    'Copy stdout (errors include full output)': '复制标准输出（出错时复制完整内容）',
     Copied: '已复制',
     'Copy path': '复制路径',
     'Delete folder?': '删除文件夹？',

@@ -248,16 +248,22 @@ export default function ShellLogsApp() {
     );
 
     const formatCopyText = useCallback(
-        (command: string, stdout: string, stderr: string, status: string) => {
+        (command: string, stdout: string, stderr: string, status: string, isError: boolean) => {
+            const cleanStdout = stdout.replace(/\s+$/, '');
+            const cleanStderr = stderr.replace(/\s+$/, '');
+            // Normal success: copy stdout only. Errors/stderr: copy full context.
+            if (!isError) {
+                return cleanStdout;
+            }
             const parts = [`$ ${command}`];
             if (status) {
                 parts.push(status);
             }
-            if (stdout.trim()) {
-                parts.push(`${t('stdout')}:\n${stdout.replace(/\s+$/, '')}`);
+            if (cleanStdout) {
+                parts.push(`${t('stdout')}:\n${cleanStdout}`);
             }
-            if (stderr.trim()) {
-                parts.push(`${t('stderr')}:\n${stderr.replace(/\s+$/, '')}`);
+            if (cleanStderr) {
+                parts.push(`${t('stderr')}:\n${cleanStderr}`);
             }
             return parts.join('\n\n');
         },
@@ -505,13 +511,14 @@ export default function ShellLogsApp() {
                                                         shellProgress.stderr,
                                                         shellStopping
                                                             ? t('Stopping…')
-                                                            : t('Running…')
+                                                            : t('Running…'),
+                                                        shellProgress.stderr.trim().length > 0
                                                     ),
                                                     'live'
                                                 )
                                             }
                                             type="button"
-                                            title={t('Copy stdout and stderr')}
+                                            title={t('Copy stdout (errors include full output)')}
                                         >
                                             {copyState === 'live' ? (
                                                 <Check size={12} />
@@ -589,13 +596,16 @@ export default function ShellLogsApp() {
                                                             'exit {0} • {1}ms',
                                                             shellResult.exitCode,
                                                             shellResult.duration
-                                                        )}`
+                                                        )}`,
+                                                        shellResult.stderr.trim().length > 0 ||
+                                                            shellResult.exitCode !== 0 ||
+                                                            shellResult.stopped === true
                                                     ),
                                                     'final'
                                                 )
                                             }
                                             type="button"
-                                            title={t('Copy stdout and stderr')}
+                                            title={t('Copy stdout (errors include full output)')}
                                         >
                                             {copyState === 'final' ? (
                                                 <Check size={12} />
