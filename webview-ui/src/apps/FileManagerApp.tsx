@@ -73,6 +73,24 @@ type PersistedUiState = {
 const SIDEBAR_DEFAULT_WIDTH = 280;
 const SIDEBAR_MIN_WIDTH = 180;
 const SIDEBAR_MAX_WIDTH = 560;
+const QUICK_IMPORT_LOCAL_KEY = 'scrcpyEnhanced.fileManager.quickImportLocal';
+const QUICK_EXPORT_TARGET_KEY = 'scrcpyEnhanced.fileManager.quickExportTarget';
+
+function readStoredText(key: string): string {
+    try {
+        return window.localStorage.getItem(key) ?? '';
+    } catch {
+        return '';
+    }
+}
+
+function writeStoredText(key: string, value: string): void {
+    try {
+        window.localStorage.setItem(key, value);
+    } catch {
+        // localStorage can be unavailable; the inputs still work for this session.
+    }
+}
 const SIDEBAR_STORAGE_KEY = 'scrcpyEnhanced.fileManagerSidebarWidth';
 
 function maxSidebarWidth(): number {
@@ -339,6 +357,12 @@ export default function FileManagerApp() {
     const [renameDraft, setRenameDraft] = useState('');
     const [renameError, setRenameError] = useState<string | undefined>(undefined);
     const [renaming, setRenaming] = useState(false);
+    const [transferMode, setTransferMode] = useState<'import' | 'export' | null>(null);
+    const [transferLocalPaths, setTransferLocalPaths] = useState('');
+    const [transferRemoteDir, setTransferRemoteDir] = useState('');
+    const [transferRemotePaths, setTransferRemotePaths] = useState('');
+    const [transferLocalTarget, setTransferLocalTarget] = useState('');
+    const [transferError, setTransferError] = useState<string | undefined>(undefined);
     const [refreshSeq, setRefreshSeq] = useState(0);
     const [root, setRoot] = useState(boot.root === true);
     const [rootChecking, setRootChecking] = useState(false);
@@ -542,6 +566,11 @@ export default function FileManagerApp() {
                         });
                     }
                     break;
+                case 'fm-operation-started':
+                    showPendingStatus(
+                        message.operation === 'import' ? t('Importing…') : t('Exporting…')
+                    );
+                    break;
                 case 'error':
                     if (
                         message.requestId !== undefined &&
@@ -667,7 +696,7 @@ export default function FileManagerApp() {
                     break;
             }
         },
-        [clearTree, defaultPath, dropTreeSubtree, showTempStatus]
+        [clearTree, defaultPath, dropTreeSubtree, showPendingStatus, showTempStatus]
     );
 
     const { postMessage } = useVSCodeMessages(handleMessage);
@@ -1047,7 +1076,6 @@ export default function FileManagerApp() {
                 showTempStatus({ level: 'error', message: t('Select a device first.') });
                 return;
             }
-            showPendingStatus(t('Exporting…'));
             postMessage({
                 command: 'fm-export',
                 path: entry.path,
@@ -1056,7 +1084,7 @@ export default function FileManagerApp() {
                 root,
             });
         },
-        [postMessage, root, selectedDeviceId, showPendingStatus, showTempStatus]
+        [postMessage, root, selectedDeviceId, showTempStatus]
     );
 
     const handleDuplicateEntry = useCallback(
@@ -1077,19 +1105,113 @@ export default function FileManagerApp() {
         [postMessage, root, selectedDeviceId, showPendingStatus, showTempStatus]
     );
 
-    const handleImport = useCallback(() => {
-        if (!selectedDeviceId) {
-            showTempStatus({ level: 'error', message: t('Select a device first.') });
+    const closeTransfer = useCallback(() => {
+        setTransferMode(null);
+        setTransferError(undefined);
+    }, []);
+
+    const openTransfer = useCallback(
+        (mode: 'import' | 'export') => {
+            if (!selectedDeviceId) {
+                showTempStatus({ level: 'error', message: t('Select a device first.') });
+                return;
+            }
+            setTransferMode(mode);
+            setTransferError(undefined);
+            setTransferRemoteDir(currentPath);
+            setTransferRemotePaths(currentPath);
+            setTransferLocalPaths(readStoredText(QUICK_IMPORT_LOCAL_KEY));
+            setTransferLocalTarget(readStoredText(QUICK_EXPORT_TARGET_KEY));
+        },
+        [currentPath, selectedDeviceId, showTempStatus]
+    );
+
+    const submitQuickImport = useCallback(() => {
+        if (!selectedDeviceId) return;
+        const localPaths = transferLocalPaths
+            .split(/\r?\n/)
+            .map((line) => line.trim())
+            .filter(Boolean);
+        const target = transferRemoteDir.trim();
+        if (localPaths.length === 0) {
+            setTransferError(t('Enter at least one local path.'));
             return;
         }
-        showPendingStatus(t('Importing…'));
+        if (!target.startsWith('/') || /^\/[A-Za-z]:[\\/]/.test(target)) {
+            setTransferError(t('Device path must start with "/", e.g. /sdcard/Download.'));
+            return;
+        }
+        writeStoredText(QUICK_IMPORT_LOCAL_KEY, localPaths.join('\n'));
+        closeTransfer();
         postMessage({
-            command: 'fm-import',
-            path: currentPath,
+            command: 'fm-quick-import',
             deviceId: selectedDeviceId,
             root,
+            remoteDir: target,
+            localPaths,
         });
-    }, [currentPath, postMessage, root, selectedDeviceId, showPendingStatus, showTempStatus]);
+    }, [closeTransfer, postMessage, root, selectedDeviceId, transferLocalPaths, transferRemoteDir]);
+
+    const submitQuickExport = useCallback(() => {
+        if (!selectedDeviceId) return;
+        const remotePaths = transferRemotePaths
+            .split(/\r?\n/)
+            .map((line) => line.trim())
+            .filter(Boolean);
+        const localTarget = transferLocalTarget.trim();
+        if (remotePaths.length === 0) {
+            setTransferError(t('Enter at least one device path.'));
+            return;
+        }
+        if (
+            !remotePaths.every(
+                (remotePath) => remotePath.startsWith('/') && !/^\/[A-Za-z]:[\\/]/.test(remotePath)
+            )
+        ) {
+            setTransferError(t('Device path must start with "/", e.g. /sdcard/Download.'));
+            return;
+        }
+        if (!localTarget) {
+            setTransferError(t('Enter the local destination path.'));
+            return;
+        }
+        writeStoredText(QUICK_EXPORT_TARGET_KEY, localTarget);
+        closeTransfer();
+        postMessage({
+            command: 'fm-quick-export',
+            deviceId: selectedDeviceId,
+            root,
+            remotePaths,
+            localTarget,
+        });
+    }, [
+        closeTransfer,
+        postMessage,
+        root,
+        selectedDeviceId,
+        transferLocalTarget,
+        transferRemotePaths,
+    ]);
+
+    const browseImport = useCallback(
+        (mode: 'files' | 'folder') => {
+            if (!selectedDeviceId) return;
+            const target = transferRemoteDir.trim();
+            if (!target.startsWith('/') || /^\/[A-Za-z]:[\\/]/.test(target)) {
+                setTransferError(t('Device path must start with "/", e.g. /sdcard/Download.'));
+                return;
+            }
+            closeTransfer();
+            postMessage({
+                command: 'fm-import',
+                path: target,
+                deviceId: selectedDeviceId,
+                root,
+                mode,
+            });
+        },
+        [closeTransfer, postMessage, root, selectedDeviceId, transferRemoteDir]
+    );
 
     const openRowMenu = useCallback((entry: DeviceFsEntry, clientX: number, clientY: number) => {
         // Estimated menu size is enough to keep it inside the viewport; the real
@@ -1183,6 +1305,18 @@ export default function FileManagerApp() {
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
     }, [closeRenameDialog, renameEntry]);
+
+    useEffect(() => {
+        if (!transferMode) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                closeTransfer();
+            }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [closeTransfer, transferMode]);
 
     const changeSort = useCallback(
         (key: SortKey) => {
@@ -1313,6 +1447,204 @@ export default function FileManagerApp() {
                             </button>
                         </div>
                     </form>
+                </div>
+            )}
+
+            {transferMode && (
+                <div
+                    className="fm-modal-overlay"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label={t('Quick import / export')}
+                    onMouseDown={(e) => {
+                        if (e.target === e.currentTarget) closeTransfer();
+                    }}
+                >
+                    <div className="fm-modal fm-transfer-modal" role="document">
+                        <div className="fm-modal-title">{t('Quick import / export')}</div>
+                        <div className="fm-transfer-tabs" role="tablist">
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={transferMode === 'import'}
+                                className={`fm-transfer-tab${
+                                    transferMode === 'import' ? ' active' : ''
+                                }`}
+                                onClick={() => {
+                                    setTransferMode('import');
+                                    setTransferError(undefined);
+                                }}
+                            >
+                                {t('Import to device')}
+                            </button>
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={transferMode === 'export'}
+                                className={`fm-transfer-tab${
+                                    transferMode === 'export' ? ' active' : ''
+                                }`}
+                                onClick={() => {
+                                    setTransferMode('export');
+                                    setTransferError(undefined);
+                                }}
+                            >
+                                {t('Export to computer')}
+                            </button>
+                        </div>
+
+                        {transferMode === 'import' ? (
+                            <>
+                                <label
+                                    className="fm-rename-label"
+                                    htmlFor="fm-transfer-local-paths"
+                                >
+                                    {t('Local paths (one per line)')}
+                                </label>
+                                <textarea
+                                    id="fm-transfer-local-paths"
+                                    className="fm-transfer-textarea focus-ring"
+                                    value={transferLocalPaths}
+                                    onChange={(e) => {
+                                        setTransferLocalPaths(e.target.value);
+                                        if (transferError) setTransferError(undefined);
+                                    }}
+                                    placeholder={'D:\\picture\\cat.jpg\nD:\\folder'}
+                                    spellCheck={false}
+                                    rows={4}
+                                />
+
+                                <label className="fm-rename-label" htmlFor="fm-transfer-remote-dir">
+                                    {t('Device target folder')}
+                                </label>
+                                <input
+                                    id="fm-transfer-remote-dir"
+                                    className="fm-rename-input focus-ring"
+                                    value={transferRemoteDir}
+                                    onChange={(e) => {
+                                        setTransferRemoteDir(e.target.value);
+                                        if (transferError) setTransferError(undefined);
+                                    }}
+                                    placeholder="/sdcard/Download"
+                                    spellCheck={false}
+                                    autoComplete="off"
+                                />
+                                <div className="fm-transfer-hint">
+                                    {t(
+                                        'Local paths may be files or folders. Device paths start with "/".'
+                                    )}
+                                </div>
+
+                                {transferError && (
+                                    <div className="fm-modal-error" role="alert">
+                                        {transferError}
+                                    </div>
+                                )}
+
+                                <div className="fm-modal-actions fm-transfer-actions">
+                                    <button
+                                        type="button"
+                                        className="fm-btn focus-ring"
+                                        onClick={() => browseImport('files')}
+                                    >
+                                        {t('Browse files…')}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="fm-btn focus-ring"
+                                        onClick={() => browseImport('folder')}
+                                    >
+                                        {t('Browse folder…')}
+                                    </button>
+                                    <span className="fm-transfer-spacer" />
+                                    <button
+                                        type="button"
+                                        className="fm-btn focus-ring"
+                                        onClick={closeTransfer}
+                                    >
+                                        {t('Cancel')}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="fm-btn primary focus-ring"
+                                        onClick={submitQuickImport}
+                                    >
+                                        <Upload size={13} />
+                                        {t('Import')}
+                                    </button>
+                                </div>
+                            </>
+                        ) : (
+                            <>
+                                <label
+                                    className="fm-rename-label"
+                                    htmlFor="fm-transfer-remote-paths"
+                                >
+                                    {t('Device paths (one per line)')}
+                                </label>
+                                <textarea
+                                    id="fm-transfer-remote-paths"
+                                    className="fm-transfer-textarea focus-ring"
+                                    value={transferRemotePaths}
+                                    onChange={(e) => {
+                                        setTransferRemotePaths(e.target.value);
+                                        if (transferError) setTransferError(undefined);
+                                    }}
+                                    placeholder={'/sdcard/Download/photo.jpg\n/sdcard/DCIM'}
+                                    spellCheck={false}
+                                    rows={4}
+                                />
+
+                                <label
+                                    className="fm-rename-label"
+                                    htmlFor="fm-transfer-local-target"
+                                >
+                                    {t('Local destination path')}
+                                </label>
+                                <input
+                                    id="fm-transfer-local-target"
+                                    className="fm-rename-input focus-ring"
+                                    value={transferLocalTarget}
+                                    onChange={(e) => {
+                                        setTransferLocalTarget(e.target.value);
+                                        if (transferError) setTransferError(undefined);
+                                    }}
+                                    placeholder={'D:\\Download'}
+                                    spellCheck={false}
+                                    autoComplete="off"
+                                />
+                                <div className="fm-transfer-hint">
+                                    {t(
+                                        'Use an absolute path. If the destination is an existing folder, the original name is kept.'
+                                    )}
+                                </div>
+
+                                {transferError && (
+                                    <div className="fm-modal-error" role="alert">
+                                        {transferError}
+                                    </div>
+                                )}
+
+                                <div className="fm-modal-actions">
+                                    <button
+                                        type="button"
+                                        className="fm-btn focus-ring"
+                                        onClick={closeTransfer}
+                                    >
+                                        {t('Cancel')}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="fm-btn primary focus-ring"
+                                        onClick={submitQuickExport}
+                                    >
+                                        <Download size={13} />
+                                        {t('Export')}
+                                    </button>
+                                </div>
+                            </>
+                        )}
+                    </div>
                 </div>
             )}
 
@@ -1507,8 +1839,8 @@ export default function FileManagerApp() {
 
                         <button
                             className="fm-tool-btn focus-ring"
-                            title={t('Import files or folder')}
-                            onClick={handleImport}
+                            title={t('Quick import / export')}
+                            onClick={() => openTransfer('import')}
                             disabled={!selectedDeviceId}
                             type="button"
                         >

@@ -4,9 +4,10 @@ import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
 import { spawn } from 'child_process';
+import { fileURLToPath } from 'url';
 import { webviewInitialState } from '../i18n';
 import { DeviceManager } from '../services/DeviceManager';
-import { DeviceFileService } from '../services/DeviceFileService';
+import { DeviceFileService, normalizeRemotePath } from '../services/DeviceFileService';
 
 type SortKey = 'name' | 'mtime' | 'size';
 
@@ -26,6 +27,33 @@ interface SavedFileManagerState {
 
 const SAVED_STATE_KEY = 'scrcpyEnhanced.fileManager.state';
 const MAX_SAVED_DEVICES = 20;
+
+/** Accepts a pasted Windows/POSIX path, a quoted path, or a file:// URI. */
+function normalizeLocalPath(raw: string): string {
+    let value = (raw || '').trim();
+    if (
+        (value.startsWith('"') && value.endsWith('"')) ||
+        (value.startsWith("'") && value.endsWith("'"))
+    ) {
+        value = value.slice(1, -1).trim();
+    }
+    if (/^file:\/\//i.test(value)) {
+        try {
+            value = fileURLToPath(value);
+        } catch {
+            // Leave it as-is; the caller reports a missing-path error.
+        }
+    }
+    if (value === '~' || value.startsWith('~/') || value.startsWith('~\\')) {
+        value = path.join(os.homedir(), value.slice(1));
+    }
+    return value;
+}
+
+/** A host path (or URI) pasted where an Android path is expected. */
+function isHostPath(value: string): boolean {
+    return /^[A-Za-z]:[\\/]/.test(value) || value.startsWith('\\\\') || /^file:\/\//i.test(value);
+}
 
 export class FileManagerPanel {
     public static currentPanel: FileManagerPanel | undefined;
@@ -154,8 +182,17 @@ export class FileManagerPanel {
                         await this._handleImport(
                             message.path,
                             message.root === true,
-                            message.deviceId
+                            message.deviceId,
+                            message.mode === 'files' || message.mode === 'folder'
+                                ? message.mode
+                                : undefined
                         );
+                        break;
+                    case 'fm-quick-import':
+                        await this._handleQuickImport(message);
+                        break;
+                    case 'fm-quick-export':
+                        await this._handleQuickExport(message);
                         break;
                     case 'fm-duplicate':
                         await this._handleDuplicate(
@@ -498,6 +535,7 @@ export class FileManagerPanel {
         }
 
         try {
+            this._panel.webview.postMessage({ type: 'fm-operation-started', operation: 'export' });
             const warning = await this._fileService.exportPath(
                 deviceId,
                 rp,
@@ -534,7 +572,12 @@ export class FileManagerPanel {
         }
     }
 
-    private async _handleImport(remoteDir: string, root: boolean, requestedDeviceId?: string) {
+    private async _handleImport(
+        remoteDir: string,
+        root: boolean,
+        requestedDeviceId?: string,
+        browseMode?: 'files' | 'folder'
+    ) {
         const deviceId = await this._resolveDevice(requestedDeviceId);
         if (!deviceId) {
             const msg = this._noDeviceMessage();
@@ -547,22 +590,33 @@ export class FileManagerPanel {
             return;
         }
 
-        const dir = typeof remoteDir === 'string' && remoteDir.trim() ? remoteDir.trim() : '/';
-        const mode = await vscode.window.showQuickPick(
-            [
-                {
-                    label: l10n.t('Import files'),
-                    description: l10n.t('One or more files'),
-                    mode: 'files' as const,
-                },
-                {
-                    label: l10n.t('Import folder'),
-                    description: l10n.t('A folder and its contents'),
-                    mode: 'folder' as const,
-                },
-            ],
-            { placeHolder: l10n.t('Import into {0}', dir) }
-        );
+        const rawDir = typeof remoteDir === 'string' && remoteDir.trim() ? remoteDir.trim() : '/';
+        if (isHostPath(rawDir)) {
+            this._panel.webview.postMessage({
+                type: 'fm-import-result',
+                success: false,
+                message: l10n.t('Device path must start with "/", for example /sdcard/Download.'),
+            });
+            return;
+        }
+        const dir = normalizeRemotePath(rawDir);
+        const mode = browseMode
+            ? { mode: browseMode }
+            : await vscode.window.showQuickPick(
+                  [
+                      {
+                          label: l10n.t('Import files'),
+                          description: l10n.t('One or more files'),
+                          mode: 'files' as const,
+                      },
+                      {
+                          label: l10n.t('Import folder'),
+                          description: l10n.t('A folder and its contents'),
+                          mode: 'folder' as const,
+                      },
+                  ],
+                  { placeHolder: l10n.t('Import into {0}', dir) }
+              );
         if (!mode) {
             this._panel.webview.postMessage({
                 type: 'fm-import-result',
@@ -599,6 +653,7 @@ export class FileManagerPanel {
         }
 
         try {
+            this._panel.webview.postMessage({ type: 'fm-operation-started', operation: 'import' });
             await this._fileService.importPaths(
                 deviceId,
                 dir,
@@ -618,6 +673,203 @@ export class FileManagerPanel {
                 message: msg,
             });
             vscode.window.showErrorMessage(l10n.t('Failed to import: {0}', msg));
+        }
+    }
+
+    private async _handleQuickImport(message: {
+        remoteDir?: string;
+        localPaths?: string[];
+        deviceId?: string;
+        root?: boolean;
+    }): Promise<void> {
+        const deviceId = await this._resolveDevice(message.deviceId);
+        if (!deviceId) {
+            const msg = this._noDeviceMessage();
+            this._panel.webview.postMessage({
+                type: 'fm-import-result',
+                success: false,
+                message: msg,
+            });
+            return;
+        }
+
+        const rawDir = typeof message.remoteDir === 'string' ? message.remoteDir.trim() : '';
+        if (!rawDir || isHostPath(rawDir)) {
+            this._panel.webview.postMessage({
+                type: 'fm-import-result',
+                success: false,
+                message: l10n.t('Device path must start with "/", for example /sdcard/Download.'),
+            });
+            return;
+        }
+        const dir = normalizeRemotePath(rawDir);
+
+        const localPaths = (Array.isArray(message.localPaths) ? message.localPaths : [])
+            .map(normalizeLocalPath)
+            .filter(Boolean);
+        if (localPaths.length === 0) {
+            this._panel.webview.postMessage({
+                type: 'fm-import-result',
+                success: false,
+                message: l10n.t('Nothing to import.'),
+            });
+            return;
+        }
+
+        const missing = localPaths.find((localPath) => !fs.existsSync(localPath));
+        if (missing) {
+            this._panel.webview.postMessage({
+                type: 'fm-import-result',
+                success: false,
+                message: l10n.t('Local path does not exist: {0}', missing),
+            });
+            return;
+        }
+
+        try {
+            this._panel.webview.postMessage({ type: 'fm-operation-started', operation: 'import' });
+            await this._fileService.importPaths(deviceId, dir, localPaths, message.root === true);
+            this._panel.webview.postMessage({
+                type: 'fm-import-result',
+                success: true,
+                message: l10n.t('Imported {0} item(s).', localPaths.length),
+            });
+        } catch (error) {
+            const msg = error instanceof Error ? error.message : String(error);
+            this._panel.webview.postMessage({
+                type: 'fm-import-result',
+                success: false,
+                message: msg,
+            });
+        }
+    }
+
+    private async _handleQuickExport(message: {
+        remotePaths?: string[];
+        localTarget?: string;
+        deviceId?: string;
+        root?: boolean;
+    }): Promise<void> {
+        const deviceId = await this._resolveDevice(message.deviceId);
+        if (!deviceId) {
+            const msg = this._noDeviceMessage();
+            this._panel.webview.postMessage({
+                type: 'fm-export-result',
+                success: false,
+                message: msg,
+            });
+            return;
+        }
+
+        const remotePaths = (Array.isArray(message.remotePaths) ? message.remotePaths : [])
+            .map((value) => (typeof value === 'string' ? value.trim() : ''))
+            .filter(Boolean);
+        if (remotePaths.length === 0) {
+            this._panel.webview.postMessage({
+                type: 'fm-export-result',
+                success: false,
+                message: l10n.t('Nothing to export.'),
+            });
+            return;
+        }
+        const invalidRemote = remotePaths.find((remotePath) => isHostPath(remotePath));
+        if (invalidRemote) {
+            this._panel.webview.postMessage({
+                type: 'fm-export-result',
+                success: false,
+                message: l10n.t('Device path must start with "/", for example /sdcard/Download.'),
+            });
+            return;
+        }
+
+        const localTargetInput =
+            typeof message.localTarget === 'string' ? normalizeLocalPath(message.localTarget) : '';
+        if (!localTargetInput) {
+            this._panel.webview.postMessage({
+                type: 'fm-export-result',
+                success: false,
+                message: l10n.t('Missing file path'),
+            });
+            return;
+        }
+        const localTarget = path.resolve(localTargetInput);
+
+        let targetIsDir = false;
+        try {
+            targetIsDir = fs.statSync(localTarget).isDirectory();
+        } catch {
+            // The target may not exist yet; a trailing slash still marks a folder.
+        }
+        const targetLooksLikeDir = targetIsDir || /[\\/]$/.test(localTargetInput);
+        if (remotePaths.length > 1 && !targetLooksLikeDir) {
+            this._panel.webview.postMessage({
+                type: 'fm-export-result',
+                success: false,
+                message: l10n.t(
+                    'When exporting multiple items, choose an existing folder or end the path with a slash.'
+                ),
+            });
+            return;
+        }
+
+        try {
+            this._panel.webview.postMessage({ type: 'fm-operation-started', operation: 'export' });
+            const exported: string[] = [];
+            let warning: string | undefined;
+            for (const remotePath of remotePaths) {
+                const info = await this._fileService.statPath(
+                    deviceId,
+                    remotePath,
+                    message.root === true
+                );
+                if (info.isDir) {
+                    fs.mkdirSync(localTarget, { recursive: true });
+                    const result = await this._fileService.exportPath(
+                        deviceId,
+                        remotePath,
+                        localTarget,
+                        true,
+                        message.root === true
+                    );
+                    if (result) warning = result;
+                    exported.push(localTarget);
+                    continue;
+                }
+
+                const destination = targetLooksLikeDir
+                    ? path.join(localTarget, path.posix.basename(remotePath))
+                    : localTarget;
+                fs.mkdirSync(path.dirname(destination), { recursive: true });
+                const result = await this._fileService.exportPath(
+                    deviceId,
+                    remotePath,
+                    destination,
+                    false,
+                    message.root === true
+                );
+                if (result) warning = result;
+                exported.push(destination);
+            }
+
+            this._panel.webview.postMessage({
+                type: 'fm-export-result',
+                success: true,
+                message: warning
+                    ? l10n.t(
+                          'Exported to {0}, but some items could not be read.',
+                          exported.join(', ')
+                      )
+                    : exported.length === 1
+                      ? l10n.t('Exported to {0}.', exported[0])
+                      : l10n.t('Exported {0} item(s) to {1}.', exported.length, localTarget),
+            });
+        } catch (error) {
+            const msg = error instanceof Error ? error.message : String(error);
+            this._panel.webview.postMessage({
+                type: 'fm-export-result',
+                success: false,
+                message: msg,
+            });
         }
     }
 

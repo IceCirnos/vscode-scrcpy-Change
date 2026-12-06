@@ -826,6 +826,77 @@
   opacity: 0.6;
 }
 
+.fm-transfer-modal {
+  width: min(560px, calc(100vw - 32px));
+}
+
+.fm-transfer-tabs {
+  display: flex;
+  gap: 4px;
+  margin-top: 10px;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid rgba(48, 54, 61, 0.75);
+  background: rgba(22, 27, 34, 0.65);
+}
+
+.fm-transfer-tab {
+  flex: 1;
+  height: 28px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--vsc-text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.fm-transfer-tab:hover {
+  color: var(--vsc-text);
+}
+
+.fm-transfer-tab.active {
+  background: rgba(88, 166, 255, 0.16);
+  color: var(--vsc-text);
+}
+
+.fm-transfer-textarea {
+  width: 100%;
+  min-height: 84px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(48, 54, 61, 0.75);
+  background: rgba(22, 27, 34, 0.65);
+  color: var(--vsc-text);
+  font-family: 'JetBrains Mono', Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.fm-transfer-textarea:focus {
+  outline: none;
+  border-color: rgba(88, 166, 255, 0.55);
+}
+
+.fm-transfer-hint {
+  margin-top: 6px;
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--vsc-text-muted);
+}
+
+.fm-transfer-actions {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.fm-transfer-spacer {
+  flex: 1;
+}
+
 .fm-modal-error {
   margin-top: 8px;
   font-size: 12px;

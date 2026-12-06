@@ -150,8 +150,10 @@
     "A folder and its contents": "一个文件夹及其内容",
     "Copy": "副本",
     "Created duplicate: {0}": "已创建副本：{0}",
+    "Device path must start with \"/\", for example /sdcard/Download.": "设备路径必须以 \"/\" 开头，例如 /sdcard/Download。",
     "Exported to {0}.": "已导出到 {0}。",
     "Exported to {0}, but some items could not be read.": "已导出到 {0}，但部分项目无法读取。",
+    "Exported {0} item(s) to {1}.": "已将 {0} 个项目导出到 {1}。",
     "Failed to duplicate: {0}": "创建副本失败：{0}",
     "Failed to export: {0}": "导出失败：{0}",
     "Failed to import: {0}": "导入失败：{0}",
@@ -166,11 +168,16 @@
     "Import folder": "导入文件夹",
     "Import into {0}": "导入到 {0}",
     "Imported {0} item(s).": "已导入 {0} 个项目。",
+    "Invalid local path: {0}": "本地路径无效：{0}",
+    "Local path is nested too deeply: {0}": "本地路径嵌套过深：{0}",
+    "Local path does not exist: {0}": "本地路径不存在：{0}",
+    "Nothing to export.": "没有可导出的内容。",
     "Nothing to import.": "没有可导入的内容。",
     "One or more files": "一个或多个文件",
     "Root access is not available on this device.": "此设备不支持 Root 权限。",
     "Root access was denied on this device.": "此设备拒绝了 Root 权限。",
     "Save exported file": "保存导出的文件",
     "Select destination folder": "选择目标文件夹",
-    "Some items could not be read.": "部分项目无法读取。"
+    "Some items could not be read.": "部分项目无法读取。",
+    "When exporting multiple items, choose an existing folder or end the path with a slash.": "导出多个项目时，请选择一个已存在的文件夹，或在路径末尾加上斜杠。"
 }

@@ -247,7 +247,27 @@ export type WebviewMessage =
     | { command: 'fm-open-file'; path: string; deviceId?: string; root?: boolean }
     | { command: 'fm-delete'; path: string; isDir?: boolean; deviceId?: string; root?: boolean }
     | { command: 'fm-export'; path: string; isDir?: boolean; deviceId?: string; root?: boolean }
-    | { command: 'fm-import'; path: string; deviceId?: string; root?: boolean }
+    | {
+          command: 'fm-import';
+          path: string;
+          deviceId?: string;
+          root?: boolean;
+          mode?: 'files' | 'folder';
+      }
+    | {
+          command: 'fm-quick-import';
+          deviceId?: string;
+          root?: boolean;
+          localPaths: string[];
+          remoteDir: string;
+      }
+    | {
+          command: 'fm-quick-export';
+          deviceId?: string;
+          root?: boolean;
+          remotePaths: string[];
+          localTarget: string;
+      }
     | { command: 'fm-duplicate'; path: string; isDir?: boolean; deviceId?: string; root?: boolean }
     | { command: 'fm-rename'; path: string; name: string; deviceId?: string; root?: boolean }
     // `refresh` bypasses the extension-side package cache (the UI refresh button)
@@ -326,6 +346,7 @@ export type ExtensionMessage =
           error?: string;
       }
     | { type: 'fm-root-status'; deviceId?: string; available: boolean; message?: string }
+    | { type: 'fm-operation-started'; operation: 'import' | 'export' }
     | { type: 'fm-open-result'; success: boolean; message: string }
     | { type: 'fm-delete-result'; success: boolean; message: string }
     | {

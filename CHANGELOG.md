@@ -6,6 +6,24 @@
 > `scrcpyEnhanced.*` prefix, and the sidebar is `scrcpyEnhancedSidebar`, so both
 > extensions can be installed and distinguished in the same VS Code.
 
+## [1.4.5] - 2026-12-06
+
+### 📁 Device File Manager
+
+- Added a quick import/export panel behind the Import button: paste local and
+  device paths directly instead of stepping through native pickers. Both
+  directions accept one path per line, quoted paths, and `file://` URIs.
+- Fixed the apparent hang when pasting a full Windows path. The old flow showed
+  "Importing…" before the picker opened, its first QuickPick could swallow a
+  pasted path, and the transfer had no timeout. Status now starts only when the
+  transfer does, paths are validated up front, and `adb push`/`pull` abort after
+  10 minutes instead of waiting forever.
+- Fixed Windows adb path-encoding bugs with Chinese/non-ASCII paths: pushing a
+  file used to truncate its remote name, and pulling a directory failed with
+  `Illegal byte sequence`. Imports now always target an explicit remote path,
+  and directory exports fall back to a Unicode-safe file-by-file transfer.
+- The native file/folder picker is still available from the quick panel.
+
 ## [1.4.4] - 2026-12-06
 
 ### ⚙️ Settings & Mirror

@@ -25,6 +25,8 @@ type RootStyle = 'uid' | 'dash-c' | 'root-c';
 
 const COMMAND_TIMEOUT_MS = 20_000;
 const STAT_TIMEOUT_MS = 30_000;
+/** Abort a stalled push/pull instead of leaving the file manager "Importing…" forever. */
+const TRANSFER_TIMEOUT_MS = 10 * 60_000;
 /** Keep a single `stat` invocation comfortably below the device shell's arg limit. */
 const STAT_BATCH_CHARS = 6000;
 /** Root-only paths that must never be removed through the file manager. */
@@ -36,7 +38,7 @@ const PROTECTED_PATHS = new Set([
     '/storage/emulated/0',
 ]);
 
-function normalizeRemotePath(p: string): string {
+export function normalizeRemotePath(p: string): string {
     const raw = (p || '').trim().replace(/\\/g, '/');
     if (!raw) return '/';
     if (raw === '/') return '/';
@@ -56,6 +58,16 @@ function joinRemotePath(parent: string, child: string): string {
 
 function quote(p: string): string {
     return posixQuote(p);
+}
+
+/** Windows-safe basename for a local path, ignoring trailing separators. */
+function localBasename(localPath: string): string {
+    return path.basename(localPath.replace(/[\\/]+$/, ''));
+}
+
+/** adb on Windows mangles non-ASCII paths when it derives remote names itself. */
+function hasNonAscii(value: string): boolean {
+    return /[^\x00-\x7F]/.test(value);
 }
 
 /** True when the directory contains any regular file at any depth. */
@@ -146,6 +158,52 @@ export class DeviceFileService {
         return entries;
     }
 
+    /**
+     * Size/type lookup used by quick export, where the user supplies a remote
+     * path directly instead of picking an entry from the list.
+     */
+    async statPath(
+        deviceId: string,
+        remotePath: string,
+        asRoot = false
+    ): Promise<{ isDir: boolean; size?: number }> {
+        const rp = normalizeRemotePath(remotePath);
+        if (!rp) {
+            throw new Error(l10n.t('Missing remote path'));
+        }
+
+        try {
+            const output = await this.run(
+                deviceId,
+                `stat -L -c '%F|%s' ${quote(rp)}`,
+                asRoot,
+                COMMAND_TIMEOUT_MS
+            );
+            const separator = output.indexOf('|');
+            const kind = separator >= 0 ? output.slice(0, separator).trim() : output.trim();
+            const sizeText = separator >= 0 ? output.slice(separator + 1).trim() : '';
+            const size = Number(sizeText);
+            return {
+                isDir: /directory/i.test(kind),
+                size: Number.isFinite(size) ? size : undefined,
+            };
+        } catch (error) {
+            // Older toybox builds reject `stat -c`; the leading mode char from
+            // `ls -ld` still tells a directory from a file.
+            try {
+                const output = await this.run(
+                    deviceId,
+                    `ls -ld ${quote(rp)}`,
+                    asRoot,
+                    COMMAND_TIMEOUT_MS
+                );
+                return { isDir: output.trim().startsWith('d') };
+            } catch {
+                throw error;
+            }
+        }
+    }
+
     /** Returns true when the device grants a root shell without further prompts. */
     async checkRoot(deviceId: string): Promise<boolean> {
         try {
@@ -179,19 +237,16 @@ export class DeviceFileService {
             await AdbCommandRunner.execOutToFile(
                 deviceId,
                 this.rootExecArgs(style, `cat ${quote(rp)}`),
-                localPath
+                localPath,
+                TRANSFER_TIMEOUT_MS
             );
             return;
         }
 
-        // `pull` speaks the sync protocol rather than opening a shell, so it stays
-        // on the spawn path even while a mirror socket is live.
-        const result = await AdbCommandRunner.adb(deviceId, ['pull', rp, localPath]);
-        if (result.exitCode !== 0) {
-            throw new Error(
-                (result.stderr || result.stdout || l10n.t('ADB command failed')).trim()
-            );
-        }
+        // `exec-out cat` streams the bytes without adb ever touching the local
+        // path; `adb pull` mangles non-ASCII Windows destinations (Illegal byte
+        // sequence) and sometimes cannot create the file at all.
+        await AdbCommandRunner.execOutToFile(deviceId, ['cat', rp], localPath, TRANSFER_TIMEOUT_MS);
     }
 
     /**
@@ -251,11 +306,54 @@ export class DeviceFileService {
     }
 
     /**
+     * Directory export dispatcher.
+     *
+     * adb on Windows derives local directory names from the remote path through
+     * an ANSI conversion, so any non-ASCII component makes it fail with
+     * "Illegal byte sequence" (or silently truncate the name). When either side
+     * has non-ASCII text, walk the tree and pull files to explicit local paths;
+     * adb handles those correctly.
+     */
+    private async pullDirectory(
+        deviceId: string,
+        remotePath: string,
+        localTarget: string,
+        asRoot = false
+    ): Promise<string | undefined> {
+        if (!hasNonAscii(remotePath) && !hasNonAscii(localTarget)) {
+            try {
+                const result = await this.pullDirectoryFast(deviceId, remotePath, localTarget);
+                // A Unicode descendant can still fail inside an otherwise ASCII
+                // tree; the stderr is returned as the partial-success warning.
+                if (!result || !/Illegal byte sequence/i.test(result)) {
+                    return result;
+                }
+            } catch (error) {
+                const message = error instanceof Error ? error.message : String(error);
+                if (!/Illegal byte sequence/i.test(message)) {
+                    throw error;
+                }
+            }
+        }
+        return this.pullDirectoryRecursive(
+            deviceId,
+            remotePath,
+            path.join(
+                localTarget,
+                path.posix.basename(normalizeRemotePath(remotePath)) || 'folder'
+            ),
+            asRoot,
+            0,
+            new Set<string>()
+        );
+    }
+
+    /**
      * `adb pull` exits non-zero when any descendant is unreadable, even though the
      * readable files were copied. Distinguish that partial success from a pull
      * that produced nothing.
      */
-    private async pullDirectory(
+    private async pullDirectoryFast(
         deviceId: string,
         remotePath: string,
         localTarget: string
@@ -276,7 +374,11 @@ export class DeviceFileService {
             // Listing is advisory only; the pull below reports real failures.
         }
 
-        const result = await AdbCommandRunner.adb(deviceId, ['pull', remotePath, localTarget]);
+        const result = await AdbCommandRunner.adb(
+            deviceId,
+            ['pull', remotePath, localTarget],
+            TRANSFER_TIMEOUT_MS
+        );
         const nested = path.join(localTarget, path.posix.basename(remotePath));
         const destination = fs.existsSync(nested) ? nested : localTarget;
         const copied = hasAnyFile(destination);
@@ -304,6 +406,66 @@ export class DeviceFileService {
     }
 
     /**
+     * Unicode-safe directory export. Directories are created locally with Node
+     * (which understands Windows Unicode paths); each file is pulled to an
+     * explicit local file path so adb never has to derive a name.
+     */
+    private async pullDirectoryRecursive(
+        deviceId: string,
+        remotePath: string,
+        localDir: string,
+        asRoot: boolean,
+        depth: number,
+        visited: Set<string>
+    ): Promise<string | undefined> {
+        if (depth > 64) {
+            return l10n.t('Some items could not be read.');
+        }
+        const rp = normalizeRemotePath(remotePath);
+        if (visited.has(rp)) {
+            return undefined;
+        }
+        visited.add(rp);
+
+        fs.mkdirSync(localDir, { recursive: true });
+
+        let names: string[];
+        try {
+            names = await this.listNames(deviceId, rp, asRoot);
+        } catch {
+            return l10n.t('Some items could not be read.');
+        }
+
+        let warning: string | undefined;
+        for (const rawName of names) {
+            const isDir = rawName.endsWith('/');
+            const name = (isDir ? rawName.slice(0, -1) : rawName).trim();
+            if (!name || name === '.' || name === '..') continue;
+
+            const remoteChild = joinRemotePath(rp, name);
+            const localChild = path.join(localDir, name);
+            try {
+                if (isDir) {
+                    const nested = await this.pullDirectoryRecursive(
+                        deviceId,
+                        remoteChild,
+                        localChild,
+                        asRoot,
+                        depth + 1,
+                        visited
+                    );
+                    if (nested) warning = nested;
+                } else {
+                    await this.pullFile(deviceId, remoteChild, localChild, asRoot);
+                }
+            } catch {
+                warning = l10n.t('Some items could not be read.');
+            }
+        }
+        return warning;
+    }
+
+    /**
      * Push local files/folders into a device directory.
      *
      * Root destinations are unreachable by the adb sync service, so the content
@@ -327,12 +489,14 @@ export class DeviceFileService {
 
         if (!asRoot) {
             for (const localPath of localPaths) {
-                const result = await AdbCommandRunner.adb(deviceId, ['push', localPath, dir]);
-                if (result.exitCode !== 0) {
-                    throw new Error(
-                        (result.stderr || result.stdout || l10n.t('ADB command failed')).trim()
-                    );
+                const name = localBasename(localPath);
+                if (!name) {
+                    throw new Error(l10n.t('Invalid local path: {0}', localPath));
                 }
+                // Pass the final remote path instead of just the directory: adb
+                // derives the name from the local path otherwise, and on Windows
+                // that truncates the name when the local path has non-ASCII text.
+                await this.pushLocalPath(deviceId, localPath, joinRemotePath(dir, name));
             }
             return;
         }
@@ -350,13 +514,13 @@ export class DeviceFileService {
 
             const stagedNames: string[] = [];
             for (const localPath of localPaths) {
-                const result = await AdbCommandRunner.adb(deviceId, ['push', localPath, stageRoot]);
-                if (result.exitCode !== 0) {
-                    throw new Error(
-                        (result.stderr || result.stdout || l10n.t('ADB command failed')).trim()
-                    );
+                const name = localBasename(localPath);
+                if (!name) {
+                    throw new Error(l10n.t('Invalid local path: {0}', localPath));
                 }
-                stagedNames.push(path.basename(localPath.replace(/[\\/]+$/, '')));
+                // Explicit staged path: same adb name-derivation bug as above.
+                await this.pushLocalPath(deviceId, localPath, `${stageRoot}/${name}`);
+                stagedNames.push(name);
             }
 
             const commands = stagedNames.map((name) => {
@@ -379,6 +543,79 @@ export class DeviceFileService {
             } catch {
                 // Best-effort cleanup.
             }
+        }
+    }
+
+    /**
+     * Push one local file/folder to an explicit device path.
+     *
+     * A plain `adb push <localDir> <existingDir>` nests the source one level
+     * deeper, and deriving a name from a non-ASCII local path is broken on
+     * Windows. Existing directories are therefore merged child-by-child.
+     */
+    private async pushLocalPath(
+        deviceId: string,
+        localPath: string,
+        remoteTarget: string
+    ): Promise<void> {
+        const stats = fs.statSync(localPath);
+        if (!stats.isDirectory()) {
+            await this.pushOne(deviceId, localPath, remoteTarget);
+            return;
+        }
+
+        const exists = await this.devicePathExists(deviceId, remoteTarget);
+        if (!exists) {
+            await this.pushOne(deviceId, localPath, remoteTarget);
+            return;
+        }
+        await this.pushLocalDirectory(deviceId, localPath, remoteTarget, 0);
+    }
+
+    private async pushLocalDirectory(
+        deviceId: string,
+        localDir: string,
+        remoteDir: string,
+        depth: number
+    ): Promise<void> {
+        if (depth > 64) {
+            throw new Error(l10n.t('Local path is nested too deeply: {0}', localDir));
+        }
+        await this.run(deviceId, `mkdir -p ${quote(remoteDir)}`, false, COMMAND_TIMEOUT_MS);
+        for (const entry of fs.readdirSync(localDir, { withFileTypes: true })) {
+            const localChild = path.join(localDir, entry.name);
+            const remoteChild = joinRemotePath(remoteDir, entry.name);
+            if (fs.statSync(localChild).isDirectory()) {
+                await this.pushLocalDirectory(deviceId, localChild, remoteChild, depth + 1);
+            } else {
+                await this.pushOne(deviceId, localChild, remoteChild);
+            }
+        }
+    }
+
+    private async pushOne(
+        deviceId: string,
+        localSource: string,
+        remoteTarget: string
+    ): Promise<void> {
+        const result = await AdbCommandRunner.adb(
+            deviceId,
+            ['push', localSource, remoteTarget],
+            TRANSFER_TIMEOUT_MS
+        );
+        if (result.exitCode !== 0) {
+            throw new Error(
+                (result.stderr || result.stdout || l10n.t('ADB command failed')).trim()
+            );
+        }
+    }
+
+    private async devicePathExists(deviceId: string, remotePath: string): Promise<boolean> {
+        try {
+            await this.statPath(deviceId, remotePath, false);
+            return true;
+        } catch {
+            return false;
         }
     }
 
