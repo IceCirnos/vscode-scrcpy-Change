@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { PointerEvent as ReactPointerEvent } from 'react';
 import {
     AlertTriangle,
     ArrowLeft,
@@ -19,6 +20,7 @@ import {
     Link2,
     Loader2,
     Music,
+    Pencil,
     RefreshCw,
     Search,
     Shield,
@@ -40,6 +42,49 @@ type InitialState = {
 };
 
 type SortKey = 'name' | 'mtime' | 'size';
+
+const SIDEBAR_DEFAULT_WIDTH = 280;
+const SIDEBAR_MIN_WIDTH = 180;
+const SIDEBAR_MAX_WIDTH = 560;
+const SIDEBAR_STORAGE_KEY = 'scrcpyEnhanced.fileManagerSidebarWidth';
+
+function maxSidebarWidth(): number {
+    // Leave the list at least ~320px on narrow panels.
+    return Math.max(
+        SIDEBAR_MIN_WIDTH,
+        Math.min(SIDEBAR_MAX_WIDTH, Math.round(window.innerWidth - 320))
+    );
+}
+
+function clampSidebarWidth(value: number): number {
+    if (!Number.isFinite(value)) return SIDEBAR_DEFAULT_WIDTH;
+    return Math.max(SIDEBAR_MIN_WIDTH, Math.min(maxSidebarWidth(), Math.round(value)));
+}
+
+function readStoredSidebarWidth(): number {
+    try {
+        const raw = window.localStorage.getItem(SIDEBAR_STORAGE_KEY);
+        if (raw === null) return clampSidebarWidth(SIDEBAR_DEFAULT_WIDTH);
+        return clampSidebarWidth(Number(raw));
+    } catch {
+        return clampSidebarWidth(SIDEBAR_DEFAULT_WIDTH);
+    }
+}
+
+/** Drop cached tree entries for `root` and everything below it. */
+function stripTreePaths<T>(record: Record<string, T>, root: string): Record<string, T> {
+    const isUnder = (key: string) => key === root || key.startsWith(`${root}/`);
+    const next: Record<string, T> = {};
+    let changed = false;
+    for (const [key, value] of Object.entries(record)) {
+        if (isUnder(key)) {
+            changed = true;
+            continue;
+        }
+        next[key] = value;
+    }
+    return changed ? next : record;
+}
 
 function getInitialState(): InitialState {
     return window.__VSCODE_SCRCPY_INITIAL_STATE__ ?? {};
@@ -233,6 +278,10 @@ export default function FileManagerApp() {
         { level: 'info' | 'success' | 'error'; message: string } | undefined
     >(undefined);
     const [deleteConfirmEntry, setDeleteConfirmEntry] = useState<DeviceFsEntry | null>(null);
+    const [renameEntry, setRenameEntry] = useState<DeviceFsEntry | null>(null);
+    const [renameDraft, setRenameDraft] = useState('');
+    const [renameError, setRenameError] = useState<string | undefined>(undefined);
+    const [renaming, setRenaming] = useState(false);
     const [refreshSeq, setRefreshSeq] = useState(0);
     const [root, setRoot] = useState(false);
     const [rootChecking, setRootChecking] = useState(false);
@@ -241,6 +290,17 @@ export default function FileManagerApp() {
     const [treeLoading, setTreeLoading] = useState<Record<string, boolean>>({});
     const [treeErrors, setTreeErrors] = useState<Record<string, string>>({});
     const [expanded, setExpanded] = useState<Set<string>>(new Set());
+
+    const [sidebarWidth, setSidebarWidth] = useState<number>(readStoredSidebarWidth);
+    const [resizingSidebar, setResizingSidebar] = useState(false);
+    const [rowMenu, setRowMenu] = useState<{
+        entry: DeviceFsEntry;
+        x: number;
+        y: number;
+    } | null>(null);
+    const rowMenuRef = useRef<HTMLDivElement | null>(null);
+    const sidebarWidthRef = useRef(sidebarWidth);
+    sidebarWidthRef.current = sidebarWidth;
 
     const openStatusTimerRef = useRef<number | undefined>(undefined);
     const lastRequestedPathRef = useRef<string>(defaultPath);
@@ -296,6 +356,26 @@ export default function FileManagerApp() {
         setTreeChildren({});
         setTreeLoading({});
         setTreeErrors({});
+    }, []);
+
+    const dropTreeSubtree = useCallback((rootPath: string) => {
+        const root = normalizePath(rootPath);
+        setExpanded((prev) => {
+            const next = new Set(prev);
+            let changed = false;
+            for (const p of next) {
+                if (p === root || p.startsWith(`${root}/`)) {
+                    next.delete(p);
+                    changed = true;
+                }
+            }
+            return changed ? next : prev;
+        });
+        treeChildrenRef.current = stripTreePaths(treeChildrenRef.current, root);
+        setTreeChildren((prev) => stripTreePaths(prev, root));
+        treeLoadingRef.current = stripTreePaths(treeLoadingRef.current, root);
+        setTreeLoading((prev) => stripTreePaths(prev, root));
+        setTreeErrors((prev) => stripTreePaths(prev, root));
     }, []);
 
     const handleMessage = useCallback(
@@ -432,6 +512,43 @@ export default function FileManagerApp() {
                         }
                     }
                     break;
+                case 'fm-rename-result': {
+                    setRenaming(false);
+                    if (!message.success) {
+                        setRenameError(message.message);
+                        break;
+                    }
+                    setRenameEntry(null);
+                    setRenameDraft('');
+                    setRenameError(undefined);
+                    showTempStatus({ level: 'success', message: message.message });
+
+                    const oldPath = message.oldPath ? normalizePath(message.oldPath) : undefined;
+                    const newPath = message.path ? normalizePath(message.path) : undefined;
+                    if (oldPath) {
+                        dropTreeSubtree(oldPath);
+                        const cp = normalizePath(currentPathRef.current);
+                        if (cp === oldPath || cp.startsWith(`${oldPath}/`)) {
+                            setCurrentPath(
+                                normalizePath(newPath ? newPath + cp.slice(oldPath.length) : cp)
+                            );
+                        } else {
+                            // Refresh the parent's tree children so the renamed
+                            // entry shows up under its new name.
+                            const parent = parentPath(oldPath);
+                            if (expandedRef.current.has(parent)) {
+                                postMessageRef.current({
+                                    command: 'fm-list-tree',
+                                    path: parent,
+                                    deviceId: selectedDeviceIdRef.current ?? undefined,
+                                    root: rootRef.current,
+                                });
+                            }
+                        }
+                    }
+                    setRefreshSeq((s) => s + 1);
+                    break;
+                }
                 case 'fm-export-result':
                     if (message.cancelled) {
                         setOpenStatus(undefined);
@@ -468,7 +585,7 @@ export default function FileManagerApp() {
                     break;
             }
         },
-        [clearTree, showTempStatus]
+        [clearTree, dropTreeSubtree, showTempStatus]
     );
 
     const { postMessage } = useVSCodeMessages(handleMessage);
@@ -535,30 +652,6 @@ export default function FileManagerApp() {
         if (!selectedDeviceId) return;
         requestList(currentPath);
     }, [selectedDeviceId, currentPath, requestList, refreshSeq]);
-
-    // Expand the ancestors of the current path so the tree follows navigation.
-    useEffect(() => {
-        if (!selectedDeviceId) return;
-        const parts = normalizePath(currentPath).split('/').filter(Boolean);
-        const ancestors = ['/'];
-        let acc = '';
-        for (const part of parts) {
-            acc += `/${part}`;
-            ancestors.push(acc);
-        }
-        const toExpand = ancestors.slice(0, -1);
-        setExpanded((prev) => {
-            let changed = false;
-            const next = new Set(prev);
-            for (const p of toExpand) {
-                if (!next.has(p)) {
-                    next.add(p);
-                    changed = true;
-                }
-            }
-            return changed ? next : prev;
-        });
-    }, [currentPath, selectedDeviceId]);
 
     // Fetch children for every expanded node that is missing from the cache.
     useEffect(() => {
@@ -649,6 +742,56 @@ export default function FileManagerApp() {
         });
     }, []);
 
+    const applySidebarWidth = useCallback((value: number) => {
+        const next = clampSidebarWidth(value);
+        sidebarWidthRef.current = next;
+        setSidebarWidth(next);
+    }, []);
+
+    const startSidebarResize = useCallback(
+        (e: ReactPointerEvent<HTMLDivElement>) => {
+            if (e.button !== 0) return;
+            e.preventDefault();
+            const startX = e.clientX;
+            const startWidth = sidebarWidthRef.current;
+            setResizingSidebar(true);
+
+            const onMove = (ev: PointerEvent) => {
+                applySidebarWidth(startWidth + (ev.clientX - startX));
+            };
+            const onEnd = () => {
+                setResizingSidebar(false);
+                window.removeEventListener('pointermove', onMove);
+                window.removeEventListener('pointerup', onEnd);
+                window.removeEventListener('pointercancel', onEnd);
+            };
+
+            window.addEventListener('pointermove', onMove);
+            window.addEventListener('pointerup', onEnd);
+            window.addEventListener('pointercancel', onEnd);
+        },
+        [applySidebarWidth]
+    );
+
+    const resetSidebarWidth = useCallback(() => {
+        applySidebarWidth(SIDEBAR_DEFAULT_WIDTH);
+    }, [applySidebarWidth]);
+
+    // Persist the chosen split width and keep it valid when the panel is resized.
+    useEffect(() => {
+        try {
+            window.localStorage.setItem(SIDEBAR_STORAGE_KEY, String(sidebarWidth));
+        } catch {
+            // localStorage can be unavailable; the width still works for this session.
+        }
+    }, [sidebarWidth]);
+
+    useEffect(() => {
+        const onWindowResize = () => applySidebarWidth(sidebarWidthRef.current);
+        window.addEventListener('resize', onWindowResize);
+        return () => window.removeEventListener('resize', onWindowResize);
+    }, [applySidebarWidth]);
+
     const toggleRoot = useCallback(() => {
         if (!selectedDeviceId) {
             showTempStatus({ level: 'error', message: t('Select a device first.') });
@@ -719,6 +862,61 @@ export default function FileManagerApp() {
         [selectedDeviceId, showTempStatus]
     );
 
+    const openRenameDialog = useCallback(
+        (entry: DeviceFsEntry) => {
+            if (!selectedDeviceId) {
+                showTempStatus({ level: 'error', message: t('Select a device first.') });
+                return;
+            }
+            setRenameEntry(entry);
+            setRenameDraft(entry.name);
+            setRenameError(undefined);
+            setRenaming(false);
+        },
+        [selectedDeviceId, showTempStatus]
+    );
+
+    const closeRenameDialog = useCallback(() => {
+        if (renaming) return;
+        setRenameEntry(null);
+        setRenameDraft('');
+        setRenameError(undefined);
+    }, [renaming]);
+
+    const submitRename = useCallback(() => {
+        if (!renameEntry || !selectedDeviceId || renaming) return;
+        const name = renameDraft.trim();
+        if (!name) {
+            setRenameError(t('Name cannot be empty.'));
+            return;
+        }
+        if (name === '.' || name === '..' || /[\\/]/.test(name) || name.includes('\0')) {
+            setRenameError(t('Invalid file name.'));
+            return;
+        }
+        if (name === renameEntry.name) {
+            closeRenameDialog();
+            return;
+        }
+        setRenameError(undefined);
+        setRenaming(true);
+        postMessage({
+            command: 'fm-rename',
+            path: renameEntry.path,
+            name,
+            deviceId: selectedDeviceId,
+            root,
+        });
+    }, [
+        closeRenameDialog,
+        postMessage,
+        renameDraft,
+        renameEntry,
+        renaming,
+        root,
+        selectedDeviceId,
+    ]);
+
     const handleExportEntry = useCallback(
         (entry: DeviceFsEntry) => {
             if (!selectedDeviceId) {
@@ -769,6 +967,53 @@ export default function FileManagerApp() {
         });
     }, [currentPath, postMessage, root, selectedDeviceId, showPendingStatus, showTempStatus]);
 
+    const openRowMenu = useCallback((entry: DeviceFsEntry, clientX: number, clientY: number) => {
+        // Estimated menu size is enough to keep it inside the viewport; the real
+        // size is close because rows are single-line.
+        const menuWidth = 208;
+        const menuHeight = 236;
+        const x = Math.max(8, Math.min(clientX, window.innerWidth - menuWidth - 8));
+        const y = Math.max(8, Math.min(clientY, window.innerHeight - menuHeight - 8));
+        setRowMenu({ entry, x, y });
+    }, []);
+
+    useEffect(() => {
+        if (!rowMenu) return;
+        const onPointerDown = (e: PointerEvent) => {
+            const target = e.target;
+            if (target instanceof Node && rowMenuRef.current?.contains(target)) return;
+            setRowMenu(null);
+        };
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                setRowMenu(null);
+            }
+        };
+        const onDismiss = () => setRowMenu(null);
+        // Capture phase so clicking another row closes the menu before it opens.
+        window.addEventListener('pointerdown', onPointerDown, true);
+        window.addEventListener('keydown', onKeyDown);
+        window.addEventListener('resize', onDismiss);
+        window.addEventListener('scroll', onDismiss, true);
+        return () => {
+            window.removeEventListener('pointerdown', onPointerDown, true);
+            window.removeEventListener('keydown', onKeyDown);
+            window.removeEventListener('resize', onDismiss);
+            window.removeEventListener('scroll', onDismiss, true);
+        };
+    }, [rowMenu]);
+
+    const runRowMenuAction = useCallback(
+        (action: (entry: DeviceFsEntry) => void) => {
+            if (!rowMenu) return;
+            const entry = rowMenu.entry;
+            setRowMenu(null);
+            action(entry);
+        },
+        [rowMenu]
+    );
+
     const canGoUp = normalizePath(currentPath) !== '/';
     const canGoBack = historyIndex > 0;
     const canGoForward = historyIndex < historyRef.current.length - 1;
@@ -803,6 +1048,18 @@ export default function FileManagerApp() {
         return () => window.removeEventListener('keydown', onKeyDown);
     }, [cancelDelete, deleteConfirmEntry]);
 
+    useEffect(() => {
+        if (!renameEntry) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                closeRenameDialog();
+            }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [closeRenameDialog, renameEntry]);
+
     const changeSort = useCallback(
         (key: SortKey) => {
             if (sortKey === key) {
@@ -816,7 +1073,7 @@ export default function FileManagerApp() {
     );
 
     return (
-        <div className="fm-root">
+        <div className={`fm-root ${resizingSidebar ? 'resizing' : ''}`}>
             {deleteConfirmEntry && (
                 <div
                     className="fm-modal-overlay"
@@ -863,6 +1120,78 @@ export default function FileManagerApp() {
                 </div>
             )}
 
+            {renameEntry && (
+                <div
+                    className="fm-modal-overlay"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label={t('Rename')}
+                    onMouseDown={(e) => {
+                        if (e.target === e.currentTarget) closeRenameDialog();
+                    }}
+                >
+                    <form
+                        className="fm-modal"
+                        role="document"
+                        onSubmit={(e) => {
+                            e.preventDefault();
+                            submitRename();
+                        }}
+                    >
+                        <div className="fm-modal-title">
+                            {renameEntry.isDir ? t('Rename folder') : t('Rename file')}
+                        </div>
+                        <div className="fm-modal-body fm-rename-source">{renameEntry.path}</div>
+                        <label className="fm-rename-label" htmlFor="fm-rename-input">
+                            {t('New name')}
+                        </label>
+                        <input
+                            id="fm-rename-input"
+                            className="fm-rename-input focus-ring"
+                            value={renameDraft}
+                            onChange={(e) => {
+                                setRenameDraft(e.target.value);
+                                if (renameError) setRenameError(undefined);
+                            }}
+                            onFocus={(e) => e.currentTarget.select()}
+                            spellCheck={false}
+                            autoComplete="off"
+                            autoFocus
+                            aria-label={t('New name')}
+                            aria-invalid={renameError ? true : undefined}
+                            disabled={renaming}
+                        />
+                        {renameError && (
+                            <div className="fm-modal-error" role="alert">
+                                {renameError}
+                            </div>
+                        )}
+                        <div className="fm-modal-actions">
+                            <button
+                                className="fm-btn focus-ring"
+                                onClick={closeRenameDialog}
+                                disabled={renaming}
+                                type="button"
+                            >
+                                {t('Cancel')}
+                            </button>
+                            <button
+                                className="fm-btn primary focus-ring"
+                                type="submit"
+                                disabled={renaming || !renameDraft.trim()}
+                            >
+                                {renaming ? (
+                                    <Loader2 size={13} className="icon-spin" />
+                                ) : (
+                                    <Pencil size={13} />
+                                )}
+                                {t('Rename')}
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            )}
+
             <div className="fm-topbar">
                 <div className="fm-title">
                     <div className="fm-title-badge">
@@ -897,7 +1226,7 @@ export default function FileManagerApp() {
             </div>
 
             <div className="fm-body">
-                <aside className="fm-sidebar">
+                <aside className="fm-sidebar" style={{ width: sidebarWidth }}>
                     <div className="fm-sidebar-header">
                         <span className="fm-sidebar-title">{t('File tree')}</span>
                         <button
@@ -947,6 +1276,38 @@ export default function FileManagerApp() {
                         )}
                     </div>
                 </aside>
+
+                <div
+                    className="fm-splitter focus-ring"
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label={t('Resize sidebar')}
+                    aria-valuenow={sidebarWidth}
+                    aria-valuemin={SIDEBAR_MIN_WIDTH}
+                    aria-valuemax={maxSidebarWidth()}
+                    title={`${t('Resize sidebar')} · ${t('Reset sidebar width')}`}
+                    tabIndex={0}
+                    onPointerDown={startSidebarResize}
+                    onDoubleClick={resetSidebarWidth}
+                    onKeyDown={(e) => {
+                        if (e.key === 'ArrowLeft') {
+                            e.preventDefault();
+                            applySidebarWidth(sidebarWidthRef.current - (e.shiftKey ? 48 : 16));
+                        } else if (e.key === 'ArrowRight') {
+                            e.preventDefault();
+                            applySidebarWidth(sidebarWidthRef.current + (e.shiftKey ? 48 : 16));
+                        } else if (e.key === 'Home') {
+                            e.preventDefault();
+                            applySidebarWidth(SIDEBAR_MIN_WIDTH);
+                        } else if (e.key === 'End') {
+                            e.preventDefault();
+                            applySidebarWidth(maxSidebarWidth());
+                        } else if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            resetSidebarWidth();
+                        }
+                    }}
+                />
 
                 <main className="fm-main">
                     <div className="fm-toolbar">
@@ -1121,10 +1482,9 @@ export default function FileManagerApp() {
                                 {t('Size')}
                                 {sortKey === 'size' ? (sortDir === 1 ? ' ↑' : ' ↓') : ''}
                             </button>
-                            <span className="fm-cell-actions">{t('Actions')}</span>
                         </div>
 
-                        <div className="fm-list">
+                        <div className="fm-list" aria-label={t('Right-click for actions')}>
                             {loading && (
                                 <div className="fm-empty">
                                     <div className="fm-empty-title">{t('Loading…')}</div>
@@ -1155,6 +1515,11 @@ export default function FileManagerApp() {
                                             key={entry.path}
                                             className={`fm-row ${entry.isDir ? 'dir' : 'file'}`}
                                             onClick={() => handleOpenEntry(entry)}
+                                            onContextMenu={(e) => {
+                                                e.preventDefault();
+                                                e.stopPropagation();
+                                                openRowMenu(entry, e.clientX, e.clientY);
+                                            }}
                                             title={entry.path}
                                             role="row"
                                             tabIndex={0}
@@ -1162,6 +1527,18 @@ export default function FileManagerApp() {
                                                 if (e.key === 'Enter' || e.key === ' ') {
                                                     e.preventDefault();
                                                     handleOpenEntry(entry);
+                                                } else if (
+                                                    e.key === 'ContextMenu' ||
+                                                    (e.shiftKey && e.key === 'F10')
+                                                ) {
+                                                    e.preventDefault();
+                                                    const rect =
+                                                        e.currentTarget.getBoundingClientRect();
+                                                    openRowMenu(
+                                                        entry,
+                                                        rect.left + 36,
+                                                        rect.top + rect.height
+                                                    );
                                                 }
                                             }}
                                         >
@@ -1175,57 +1552,6 @@ export default function FileManagerApp() {
                                             <span className="fm-cell-size">
                                                 {entry.isDir ? '—' : formatSize(entry.size)}
                                             </span>
-
-                                            <span className="fm-row-actions">
-                                                <button
-                                                    className="fm-row-action-btn focus-ring"
-                                                    title={t('Copy path')}
-                                                    aria-label={t('Copy path')}
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        void handleCopyPath(entry.path);
-                                                    }}
-                                                    type="button"
-                                                >
-                                                    <Link2 size={13} />
-                                                </button>
-                                                <button
-                                                    className="fm-row-action-btn focus-ring"
-                                                    title={t('Duplicate')}
-                                                    aria-label={t('Duplicate {0}', entry.name)}
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        handleDuplicateEntry(entry);
-                                                    }}
-                                                    type="button"
-                                                >
-                                                    <Copy size={13} />
-                                                </button>
-                                                <button
-                                                    className="fm-row-action-btn focus-ring"
-                                                    title={t('Export')}
-                                                    aria-label={t('Export {0}', entry.name)}
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        handleExportEntry(entry);
-                                                    }}
-                                                    type="button"
-                                                >
-                                                    <Download size={13} />
-                                                </button>
-                                                <button
-                                                    className="fm-row-action-btn danger focus-ring"
-                                                    title={t('Delete')}
-                                                    aria-label={t('Delete {0}', entry.name)}
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        handleDeleteEntry(entry);
-                                                    }}
-                                                    type="button"
-                                                >
-                                                    <Trash2 size={13} />
-                                                </button>
-                                            </span>
                                         </div>
                                     );
                                 })}
@@ -1233,6 +1559,74 @@ export default function FileManagerApp() {
                     </div>
                 </main>
             </div>
+
+            {rowMenu && (
+                <div
+                    ref={rowMenuRef}
+                    className="fm-context-menu"
+                    role="menu"
+                    aria-label={rowMenu.entry.name}
+                    style={{ left: rowMenu.x, top: rowMenu.y }}
+                    onContextMenu={(e) => e.preventDefault()}
+                >
+                    <button
+                        className="fm-context-item focus-ring"
+                        role="menuitem"
+                        type="button"
+                        autoFocus
+                        onClick={() => runRowMenuAction(handleOpenEntry)}
+                    >
+                        {rowMenu.entry.isDir ? <Folder size={14} /> : <FileIcon size={14} />}
+                        <span>{rowMenu.entry.isDir ? t('Open folder') : t('Open')}</span>
+                    </button>
+                    <button
+                        className="fm-context-item focus-ring"
+                        role="menuitem"
+                        type="button"
+                        onClick={() => runRowMenuAction((entry) => void handleCopyPath(entry.path))}
+                    >
+                        <Link2 size={14} />
+                        <span>{t('Copy path')}</span>
+                    </button>
+                    <button
+                        className="fm-context-item focus-ring"
+                        role="menuitem"
+                        type="button"
+                        onClick={() => runRowMenuAction(handleDuplicateEntry)}
+                    >
+                        <Copy size={14} />
+                        <span>{t('Duplicate')}</span>
+                    </button>
+                    <button
+                        className="fm-context-item focus-ring"
+                        role="menuitem"
+                        type="button"
+                        onClick={() => runRowMenuAction(openRenameDialog)}
+                    >
+                        <Pencil size={14} />
+                        <span>{t('Rename')}</span>
+                    </button>
+                    <button
+                        className="fm-context-item focus-ring"
+                        role="menuitem"
+                        type="button"
+                        onClick={() => runRowMenuAction(handleExportEntry)}
+                    >
+                        <Download size={14} />
+                        <span>{t('Export')}</span>
+                    </button>
+                    <div className="fm-context-separator" role="separator" />
+                    <button
+                        className="fm-context-item danger focus-ring"
+                        role="menuitem"
+                        type="button"
+                        onClick={() => runRowMenuAction(handleDeleteEntry)}
+                    >
+                        <Trash2 size={14} />
+                        <span>{t('Delete')}</span>
+                    </button>
+                </div>
+            )}
         </div>
     );
 }

@@ -138,6 +138,14 @@ export class FileManagerPanel {
                             message.deviceId
                         );
                         break;
+                    case 'fm-rename':
+                        await this._handleRename(
+                            message.path,
+                            message.name,
+                            message.root === true,
+                            message.deviceId
+                        );
+                        break;
                 }
             },
             null,
@@ -619,6 +627,54 @@ export class FileManagerPanel {
                 message: msg,
             });
             vscode.window.showErrorMessage(l10n.t('Failed to duplicate: {0}', msg));
+        }
+    }
+
+    private async _handleRename(
+        remotePath: string,
+        newName: string,
+        root: boolean,
+        requestedDeviceId?: string
+    ) {
+        const deviceId = await this._resolveDevice(requestedDeviceId);
+        if (!deviceId) {
+            const msg = this._noDeviceMessage();
+            this._panel.webview.postMessage({
+                type: 'fm-rename-result',
+                success: false,
+                message: msg,
+            });
+            vscode.window.showErrorMessage(msg);
+            return;
+        }
+
+        const rp = typeof remotePath === 'string' ? remotePath.trim() : '';
+        if (!rp) {
+            this._panel.webview.postMessage({
+                type: 'fm-rename-result',
+                success: false,
+                message: l10n.t('Missing file path'),
+            });
+            return;
+        }
+
+        try {
+            const target = await this._fileService.renamePath(deviceId, rp, newName, root);
+            this._panel.webview.postMessage({
+                type: 'fm-rename-result',
+                success: true,
+                oldPath: rp,
+                path: target,
+                message: l10n.t('Renamed to {0}', path.posix.basename(target)),
+            });
+        } catch (error) {
+            const msg = error instanceof Error ? error.message : String(error);
+            this._panel.webview.postMessage({
+                type: 'fm-rename-result',
+                success: false,
+                message: msg,
+            });
+            vscode.window.showErrorMessage(l10n.t('Failed to rename: {0}', msg));
         }
     }
 

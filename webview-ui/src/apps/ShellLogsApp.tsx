@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, Search, Square, Terminal } from 'lucide-react';
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { Check, Copy, Loader2, Search, Square, SquareTerminal, Terminal } from 'lucide-react';
 // Imported by path, not through the barrel: the barrel drags Toolbar, VideoCanvas
 // and the rest into this view's chunk and undoes the code split.
 import { DeviceSelector } from '../components/DeviceSelector';
@@ -26,6 +27,28 @@ function variableCount(command: CustomShellCommand): number {
     ).size;
 }
 
+async function copyToClipboard(text: string): Promise<boolean> {
+    try {
+        await navigator.clipboard.writeText(text);
+        return true;
+    } catch {
+        try {
+            const textarea = document.createElement('textarea');
+            textarea.value = text;
+            textarea.setAttribute('readonly', '');
+            textarea.style.position = 'fixed';
+            textarea.style.opacity = '0';
+            document.body.appendChild(textarea);
+            textarea.select();
+            const ok = document.execCommand('copy');
+            textarea.remove();
+            return ok;
+        } catch {
+            return false;
+        }
+    }
+}
+
 export default function ShellLogsApp() {
     const [devices, setDevices] = useState<DeviceListItem[]>([]);
     const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
@@ -48,6 +71,8 @@ export default function ShellLogsApp() {
     const commandRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
     const bodyRef = useRef<HTMLDivElement>(null);
     const stickyRef = useRef<HTMLDivElement>(null);
+    const [copyState, setCopyState] = useState<'idle' | 'live' | 'final' | 'error'>('idle');
+    const copyTimerRef = useRef<number | null>(null);
 
     const handleMessage = useCallback((message: ExtensionMessage) => {
         switch (message.type) {
@@ -165,44 +190,100 @@ export default function ShellLogsApp() {
     }, [customCommands]);
 
     const commandSearchQuery = commandSearch.trim().toLowerCase();
-    const matchedCommandIds = useMemo(() => {
+    const matchedCommands = useMemo(() => {
         if (!commandSearchQuery) {
-            return new Set<string>();
+            return [] as CustomShellCommand[];
         }
-        const ids = new Set<string>();
-        for (const command of customCommands) {
+        return customCommands.filter((command) => {
             const haystack =
                 `${command.label} ${command.description} ${command.id} ${command.category}`.toLowerCase();
-            if (haystack.includes(commandSearchQuery)) {
-                ids.add(command.id);
-            }
-        }
-        return ids;
+            return haystack.includes(commandSearchQuery);
+        });
     }, [customCommands, commandSearchQuery]);
+    const matchedCommandIds = useMemo(
+        () => new Set(matchedCommands.map((command) => command.id)),
+        [matchedCommands]
+    );
 
-    useEffect(() => {
-        if (!commandSearchQuery) {
-            setHighlightedCommandId(null);
-            return;
-        }
-        const first = customCommands.find((command) => matchedCommandIds.has(command.id));
-        if (!first) {
-            setHighlightedCommandId(null);
-            return;
-        }
-        setHighlightedCommandId(first.id);
-        const element = commandRefs.current.get(first.id);
+    const scrollCommandIntoView = useCallback((id: string) => {
+        const element = commandRefs.current.get(id);
         const body = bodyRef.current;
-        const sticky = stickyRef.current;
         if (!element || !body) {
             return;
         }
-        const stickyHeight = sticky?.getBoundingClientRect().height ?? 0;
+        const stickyHeight = stickyRef.current?.getBoundingClientRect().height ?? 0;
         const bodyRect = body.getBoundingClientRect();
         const elementRect = element.getBoundingClientRect();
         const targetTop = body.scrollTop + (elementRect.top - bodyRect.top) - stickyHeight - 12;
         body.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
-    }, [commandSearchQuery, matchedCommandIds, customCommands]);
+    }, []);
+
+    useEffect(() => {
+        if (!commandSearchQuery || matchedCommands.length === 0) {
+            setHighlightedCommandId(null);
+            return;
+        }
+        setHighlightedCommandId(matchedCommands[0].id);
+        scrollCommandIntoView(matchedCommands[0].id);
+    }, [commandSearchQuery, matchedCommands, scrollCommandIntoView]);
+
+    /** Enter in the search box walks the matches in order, wrapping at the end. */
+    const handleSearchKeyDown = useCallback(
+        (event: ReactKeyboardEvent<HTMLInputElement>) => {
+            if (event.key !== 'Enter') {
+                return;
+            }
+            event.preventDefault();
+            if (matchedCommands.length === 0) {
+                return;
+            }
+            const currentIndex = highlightedCommandId
+                ? matchedCommands.findIndex((command) => command.id === highlightedCommandId)
+                : -1;
+            const next = matchedCommands[(currentIndex + 1) % matchedCommands.length];
+            setHighlightedCommandId(next.id);
+            scrollCommandIntoView(next.id);
+        },
+        [highlightedCommandId, matchedCommands, scrollCommandIntoView]
+    );
+
+    const formatCopyText = useCallback(
+        (command: string, stdout: string, stderr: string, status: string) => {
+            const parts = [`$ ${command}`];
+            if (status) {
+                parts.push(status);
+            }
+            if (stdout.trim()) {
+                parts.push(`${t('stdout')}:\n${stdout.replace(/\s+$/, '')}`);
+            }
+            if (stderr.trim()) {
+                parts.push(`${t('stderr')}:\n${stderr.replace(/\s+$/, '')}`);
+            }
+            return parts.join('\n\n');
+        },
+        []
+    );
+
+    const copyOutput = useCallback(async (text: string, target: 'live' | 'final') => {
+        const ok = await copyToClipboard(text);
+        setCopyState(ok ? target : 'error');
+        if (copyTimerRef.current !== null) {
+            window.clearTimeout(copyTimerRef.current);
+        }
+        copyTimerRef.current = window.setTimeout(() => {
+            copyTimerRef.current = null;
+            setCopyState('idle');
+        }, 1600);
+    }, []);
+
+    useEffect(
+        () => () => {
+            if (copyTimerRef.current !== null) {
+                window.clearTimeout(copyTimerRef.current);
+            }
+        },
+        []
+    );
 
     return (
         <div className="sl-root">
@@ -220,6 +301,16 @@ export default function ShellLogsApp() {
                 </div>
 
                 <div className="sl-topbar-right">
+                    <button
+                        className="sl-btn sl-terminal-btn focus-ring"
+                        onClick={() => postMessage({ command: 'shell-open-terminal' })}
+                        type="button"
+                        title={t('Open an interactive terminal bound to the selected device')}
+                        disabled={!canUseDevice}
+                    >
+                        <SquareTerminal size={14} />
+                        {t('Terminal')}
+                    </button>
                     <DeviceSelector
                         devices={devices}
                         selectedDeviceId={selectedDeviceId}
@@ -397,25 +488,64 @@ export default function ShellLogsApp() {
                         {shellExecuting && shellProgress ? (
                             <div className="sl-output live">
                                 <div className="sl-output-meta">
-                                    <span className="sl-mono">{shellProgress.command}</span>
-                                    <span className="sl-muted">
-                                        {shellStopping ? t('Stopping…') : t('Running…')}
+                                    <span className="sl-mono sl-output-command">
+                                        {shellProgress.command}
                                     </span>
+                                    <div className="sl-output-meta-right">
+                                        <span className="sl-muted">
+                                            {shellStopping ? t('Stopping…') : t('Running…')}
+                                        </span>
+                                        <button
+                                            className="sl-btn sl-copy-btn focus-ring"
+                                            onClick={() =>
+                                                void copyOutput(
+                                                    formatCopyText(
+                                                        shellProgress.command,
+                                                        shellProgress.stdout,
+                                                        shellProgress.stderr,
+                                                        shellStopping
+                                                            ? t('Stopping…')
+                                                            : t('Running…')
+                                                    ),
+                                                    'live'
+                                                )
+                                            }
+                                            type="button"
+                                            title={t('Copy stdout and stderr')}
+                                        >
+                                            {copyState === 'live' ? (
+                                                <Check size={12} />
+                                            ) : (
+                                                <Copy size={12} />
+                                            )}
+                                            {copyState === 'live'
+                                                ? t('Copied')
+                                                : copyState === 'error'
+                                                  ? t('Copy failed')
+                                                  : t('Copy output')}
+                                        </button>
+                                    </div>
                                 </div>
 
-                                <div className="sl-output-grid">
+                                <div
+                                    className={`sl-output-grid${
+                                        shellProgress.stderr.trim() ? '' : ' single'
+                                    }`}
+                                >
                                     <div>
                                         <div className="sl-output-label">{t('stdout')}</div>
                                         <pre className="sl-pre">
                                             {shellProgress.stdout || t('(empty)')}
                                         </pre>
                                     </div>
-                                    <div>
-                                        <div className="sl-output-label">{t('stderr')}</div>
-                                        <pre className="sl-pre error">
-                                            {shellProgress.stderr || t('(empty)')}
-                                        </pre>
-                                    </div>
+                                    {shellProgress.stderr.trim().length > 0 && (
+                                        <div>
+                                            <div className="sl-output-label">{t('stderr')}</div>
+                                            <pre className="sl-pre error">
+                                                {shellProgress.stderr}
+                                            </pre>
+                                        </div>
+                                    )}
                                 </div>
                             </div>
                         ) : !shellResult ? (
@@ -427,38 +557,83 @@ export default function ShellLogsApp() {
                         ) : (
                             <div className="sl-output">
                                 <div className="sl-output-meta">
-                                    <span className="sl-mono">{shellResult.command}</span>
-                                    <span className="sl-muted">
-                                        {shellResult.stopped && (
-                                            <span className="sl-stopped-badge">{t('Stopped')}</span>
-                                        )}
-                                        {t(
-                                            'exit {0} • {1}ms',
-                                            shellResult.exitCode,
-                                            shellResult.duration
-                                        )}
+                                    <span className="sl-mono sl-output-command">
+                                        {shellResult.command}
                                     </span>
+                                    <div className="sl-output-meta-right">
+                                        <span className="sl-muted">
+                                            {shellResult.stopped && (
+                                                <span className="sl-stopped-badge">
+                                                    {t('Stopped')}
+                                                </span>
+                                            )}
+                                            {t(
+                                                'exit {0} • {1}ms',
+                                                shellResult.exitCode,
+                                                shellResult.duration
+                                            )}
+                                        </span>
+                                        <button
+                                            className="sl-btn sl-copy-btn focus-ring"
+                                            onClick={() =>
+                                                void copyOutput(
+                                                    formatCopyText(
+                                                        shellResult.command,
+                                                        shellResult.stdout,
+                                                        shellResult.stderr,
+                                                        `${
+                                                            shellResult.stopped
+                                                                ? `${t('Stopped')} • `
+                                                                : ''
+                                                        }${t(
+                                                            'exit {0} • {1}ms',
+                                                            shellResult.exitCode,
+                                                            shellResult.duration
+                                                        )}`
+                                                    ),
+                                                    'final'
+                                                )
+                                            }
+                                            type="button"
+                                            title={t('Copy stdout and stderr')}
+                                        >
+                                            {copyState === 'final' ? (
+                                                <Check size={12} />
+                                            ) : (
+                                                <Copy size={12} />
+                                            )}
+                                            {copyState === 'final'
+                                                ? t('Copied')
+                                                : copyState === 'error'
+                                                  ? t('Copy failed')
+                                                  : t('Copy output')}
+                                        </button>
+                                    </div>
                                 </div>
 
-                                <div className="sl-output-grid">
+                                <div
+                                    className={`sl-output-grid${
+                                        shellResult.stderr.trim() ? '' : ' single'
+                                    }`}
+                                >
                                     <div>
                                         <div className="sl-output-label">{t('stdout')}</div>
                                         <pre className="sl-pre">
                                             {shellResult.stdout || t('(empty)')}
                                         </pre>
                                     </div>
-                                    <div>
-                                        <div className="sl-output-label">{t('stderr')}</div>
-                                        <pre className="sl-pre error">
-                                            {shellResult.stderr || t('(empty)')}
-                                        </pre>
-                                    </div>
+                                    {shellResult.stderr.trim().length > 0 && (
+                                        <div>
+                                            <div className="sl-output-label">{t('stderr')}</div>
+                                            <pre className="sl-pre error">{shellResult.stderr}</pre>
+                                        </div>
+                                    )}
                                 </div>
                             </div>
                         )}
                     </section>
 
-                    <div className="sl-command-search">
+                    <div className={`sl-command-search${commandSearchQuery ? ' has-query' : ''}`}>
                         <div className="sl-command-search-input-wrap">
                             <Search size={14} className="sl-command-search-icon" />
                             <input
@@ -466,13 +641,16 @@ export default function ShellLogsApp() {
                                 placeholder={t('Search custom commands...')}
                                 value={commandSearch}
                                 onChange={(e) => setCommandSearch(e.target.value)}
+                                onKeyDown={handleSearchKeyDown}
                                 type="search"
+                                aria-label={t('Search custom commands...')}
+                                title={t('Press Enter to cycle through matches')}
                             />
                         </div>
                         {commandSearchQuery && (
                             <span className="sl-command-search-count">
-                                {matchedCommandIds.size > 0
-                                    ? t('Found {0} matches', matchedCommandIds.size)
+                                {matchedCommands.length > 0
+                                    ? t('Found {0} matches', matchedCommands.length)
                                     : t('No matching commands.')}
                             </span>
                         )}

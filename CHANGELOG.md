@@ -6,6 +6,47 @@
 > `scrcpyEnhanced.*` prefix, and the sidebar is `scrcpyEnhancedSidebar`, so both
 > extensions can be installed and distinguished in the same VS Code.
 
+## [1.4.1] - 2026-12-06
+
+Refines the Explorer-style device file manager and adds output and terminal
+conveniences to ADB Shell.
+
+### 🗂️ Device File Manager
+
+- The file tree now lazy-loads and starts with only Root (`/`) and Internal
+  storage (`/sdcard`), both collapsed. Navigating no longer auto-expands
+  ancestor folders.
+- Hidden the meaningless `.` and `..` entries from tree nodes.
+- Replaced per-row action buttons with a right-click context menu (Open, Copy
+  path, Duplicate, Rename, Export, Delete), also available from the keyboard
+  menu key or `Shift+F10`.
+- Added Rename for files and folders, including Root-only paths. Empty names,
+  `.`, `..`, slash-containing names and existing targets are rejected instead of
+  overwriting.
+- The file list now prioritizes the name column and hides Modified/Size as the
+  pane narrows.
+- Added a persisted tree/list splitter: drag to resize, double-click to reset,
+  arrow keys to fine-tune.
+
+### 🐚 ADB Shell
+
+- Added one-click copying of the output, including the command, exit status,
+  stdout and stderr.
+- Empty stderr is no longer rendered, and a stdout-only result uses the full
+  width.
+- Custom-command search and matches now use an amber accent, including the
+  search box at rest.
+- Pressing Enter in the search box cycles through matches in order and wraps
+  from the last back to the first, scrolling each match into view.
+- Added a Terminal button that opens an editor-area integrated terminal with
+  `ANDROID_SERIAL` bound to the selected device (without entering `adb shell`),
+  working across PowerShell, cmd, Git Bash, zsh and bash.
+
+### 🌐 Localization
+
+- Added Simplified Chinese strings for rename, terminal and the new Shell output
+  actions.
+
 ## [1.4.0] - 2026-12-02
 
 Rebuilds the device file manager as an Explorer-style browser with a lazy folder

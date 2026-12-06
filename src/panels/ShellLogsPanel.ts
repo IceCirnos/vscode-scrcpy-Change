@@ -170,6 +170,9 @@ export class ShellLogsPanel {
             case 'shell-get-suggestions':
                 this._sendSuggestions(message.partial);
                 break;
+            case 'shell-open-terminal':
+                this._openTerminal();
+                break;
         }
     }
 
@@ -310,6 +313,34 @@ export class ShellLogsPanel {
 
     private _stopShell(): void {
         this._activeShell?.controller.abort();
+    }
+
+    /**
+     * Opens a regular integrated terminal (the user's default shell) with
+     * `ANDROID_SERIAL` scoped to the selected device. adb honours that variable
+     * on Windows cmd/PowerShell, Git Bash, macOS zsh and Linux bash, so no
+     * shell-specific command or `adb shell` session is needed.
+     */
+    private _openTerminal(): void {
+        const deviceId = this._currentDeviceId;
+        if (!deviceId) {
+            void vscode.window.showWarningMessage(l10n.t('No device selected'));
+            return;
+        }
+
+        try {
+            const terminal = vscode.window.createTerminal({
+                name: l10n.t('ADB terminal ({0})', deviceId),
+                env: { ANDROID_SERIAL: deviceId },
+                location: vscode.TerminalLocation.Editor,
+                iconPath: new vscode.ThemeIcon('terminal'),
+            });
+            terminal.show();
+        } catch (error) {
+            void vscode.window.showErrorMessage(
+                l10n.t('Failed to open terminal: {0}', this._errorMessage(error))
+            );
+        }
     }
 
     private async _loadCommands(): Promise<void> {

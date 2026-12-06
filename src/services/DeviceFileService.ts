@@ -451,6 +451,52 @@ export class DeviceFileService {
         }
     }
 
+    /**
+     * Rename a file or directory in place. Returns the new remote path.
+     */
+    async renamePath(
+        deviceId: string,
+        remotePath: string,
+        newName: string,
+        asRoot = false
+    ): Promise<string> {
+        const rp = normalizeRemotePath(remotePath);
+        if (!rp || rp === '/') {
+            throw new Error(l10n.t('Missing remote path'));
+        }
+        if (PROTECTED_PATHS.has(rp)) {
+            throw new Error(l10n.t('Refusing to rename protected path'));
+        }
+
+        const name = (newName || '').trim();
+        if (!name) {
+            throw new Error(l10n.t('File name cannot be empty.'));
+        }
+        if (name === '.' || name === '..' || /[\\/]/.test(name) || name.includes('\0')) {
+            throw new Error(l10n.t('Invalid file name.'));
+        }
+
+        const parent = path.posix.dirname(rp);
+        const target = joinRemotePath(parent, name);
+        if (target === rp) return rp;
+
+        // `mv -n` alone still exits 0 when it skips, so fail explicitly instead
+        // of silently leaving the old name in place.
+        const command =
+            `if [ -e ${quote(target)} ]; then echo __SCRCPY_RENAME_EXISTS__ >&2; exit 1; fi; ` +
+            `mv -- ${quote(rp)} ${quote(target)}`;
+        try {
+            await this.run(deviceId, command, asRoot);
+        } catch (error) {
+            const msg = error instanceof Error ? error.message : String(error);
+            if (msg.includes('__SCRCPY_RENAME_EXISTS__')) {
+                throw new Error(l10n.t('A file or folder named {0} already exists.', name));
+            }
+            throw error;
+        }
+        return target;
+    }
+
     static makeCacheFileName(remotePath: string): string {
         const rawBase = path.posix.basename(remotePath.replace(/\\/g, '/')) || 'file';
         // Sanitize for Windows/macOS/Linux filenames
@@ -480,7 +526,13 @@ export class DeviceFileService {
         return output
             .split(/\r?\n/)
             .map((line) => line.replace(/\r$/, ''))
-            .filter((line) => !!line && line !== '.' && line !== '..');
+            .filter((line) => {
+                // `-p` marks directories with a trailing slash, so the dot entries
+                // arrive as `./` and `../` rather than `.` and `..`.
+                if (!line) return false;
+                const name = line.replace(/\/+$/, '');
+                return !!name && name !== '.' && name !== '..';
+            });
     }
 
     private async attachStats(

@@ -240,6 +240,7 @@ export type WebviewMessage =
     | { command: 'fm-export'; path: string; isDir?: boolean; deviceId?: string; root?: boolean }
     | { command: 'fm-import'; path: string; deviceId?: string; root?: boolean }
     | { command: 'fm-duplicate'; path: string; isDir?: boolean; deviceId?: string; root?: boolean }
+    | { command: 'fm-rename'; path: string; name: string; deviceId?: string; root?: boolean }
     // `refresh` bypasses the extension-side package cache (the UI refresh button)
     | { command: 'get-app-list'; refresh?: boolean }
     | { command: 'get-recent-apps'; refresh?: boolean }
@@ -257,6 +258,7 @@ export type WebviewMessage =
     | { command: 'shell-get-history' }
     | { command: 'shell-clear-history' }
     | { command: 'shell-get-suggestions'; partial: string }
+    | { command: 'shell-open-terminal' }
     | {
           command: 'logcat-start';
           packageName?: string;
@@ -330,6 +332,13 @@ export type ExtensionMessage =
           message: string;
       }
     | { type: 'fm-duplicate-result'; success: boolean; message: string; path?: string }
+    | {
+          type: 'fm-rename-result';
+          success: boolean;
+          message: string;
+          oldPath?: string;
+          path?: string;
+      }
     | { type: 'app-list'; apps: AppInfo[] }
     | { type: 'recent-apps'; apps: AppInfo[] }
     | { type: 'debug-apps'; apps: AppInfo[] }
