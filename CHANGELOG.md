@@ -6,6 +6,16 @@
 > `scrcpyEnhanced.*` prefix, and the sidebar is `scrcpyEnhancedSidebar`, so both
 > extensions can be installed and distinguished in the same VS Code.
 
+## [1.4.6] - 2026-12-06
+
+### 📁 Device File Manager
+
+- Fixed a stable "Local path does not exist" error when the pasted path begins
+  with an invisible directional mark (U+202A), a common artifact when copying a
+  Windows path from chat, logs or a browser. Quick import/export, the address
+  bar and device-path fields now strip bidi/zero-width/control characters before
+  validating or using a path.
+
 ## [1.4.5] - 2026-12-06
 
 ### 📁 Device File Manager

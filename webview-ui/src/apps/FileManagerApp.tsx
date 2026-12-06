@@ -164,12 +164,25 @@ function readBootState(initial: InitialState): PersistedUiState {
 }
 
 function normalizePath(p: string): string {
-    const raw = (p || '').trim().replace(/\\/g, '/');
+    const raw = stripInvisible(p || '')
+        .trim()
+        .replace(/\\/g, '/');
     if (!raw) return '/';
     if (raw === '/') return '/';
     const leading = raw.startsWith('/') ? raw : `/${raw}`;
     const collapsed = leading.replace(/\/{2,}/g, '/');
     return collapsed.length > 1 ? collapsed.replace(/\/+$/g, '') : collapsed;
+}
+
+/**
+ * Strip directional/zero-width marks copied from chat or logs. They are
+ * invisible, but they make equality checks and device lookups fail.
+ */
+function stripInvisible(value: string): string {
+    return (value || '').replace(
+        /[\u0000-\u001F\u007F\u00AD\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g,
+        ''
+    );
 }
 
 function parentPath(p: string): string {
@@ -1130,9 +1143,9 @@ export default function FileManagerApp() {
         if (!selectedDeviceId) return;
         const localPaths = transferLocalPaths
             .split(/\r?\n/)
-            .map((line) => line.trim())
+            .map((line) => stripInvisible(line).trim())
             .filter(Boolean);
-        const target = transferRemoteDir.trim();
+        const target = stripInvisible(transferRemoteDir).trim();
         if (localPaths.length === 0) {
             setTransferError(t('Enter at least one local path.'));
             return;
@@ -1156,9 +1169,9 @@ export default function FileManagerApp() {
         if (!selectedDeviceId) return;
         const remotePaths = transferRemotePaths
             .split(/\r?\n/)
-            .map((line) => line.trim())
+            .map((line) => stripInvisible(line).trim())
             .filter(Boolean);
-        const localTarget = transferLocalTarget.trim();
+        const localTarget = stripInvisible(transferLocalTarget).trim();
         if (remotePaths.length === 0) {
             setTransferError(t('Enter at least one device path.'));
             return;
@@ -1196,7 +1209,7 @@ export default function FileManagerApp() {
     const browseImport = useCallback(
         (mode: 'files' | 'folder') => {
             if (!selectedDeviceId) return;
-            const target = transferRemoteDir.trim();
+            const target = stripInvisible(transferRemoteDir).trim();
             if (!target.startsWith('/') || /^\/[A-Za-z]:[\\/]/.test(target)) {
                 setTransferError(t('Device path must start with "/", e.g. /sdcard/Download.'));
                 return;

@@ -30,7 +30,7 @@ const MAX_SAVED_DEVICES = 20;
 
 /** Accepts a pasted Windows/POSIX path, a quoted path, or a file:// URI. */
 function normalizeLocalPath(raw: string): string {
-    let value = (raw || '').trim();
+    let value = stripInvisiblePathChars(raw).trim();
     if (
         (value.startsWith('"') && value.endsWith('"')) ||
         (value.startsWith("'") && value.endsWith("'"))
@@ -48,6 +48,18 @@ function normalizeLocalPath(raw: string): string {
         value = path.join(os.homedir(), value.slice(1));
     }
     return value;
+}
+
+/**
+ * Strip directional/zero-width marks that come along when a path is copied
+ * from chat, logs or a browser. They are invisible but make fs.existsSync and
+ * adb treat the path as a different (non-existent) string.
+ */
+function stripInvisiblePathChars(value: string): string {
+    return (value || '').replace(
+        /[\u0000-\u001F\u007F\u00AD\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g,
+        ''
+    );
 }
 
 /** A host path (or URI) pasted where an Android path is expected. */
@@ -590,7 +602,17 @@ export class FileManagerPanel {
             return;
         }
 
-        const rawDir = typeof remoteDir === 'string' && remoteDir.trim() ? remoteDir.trim() : '/';
+        const rawDir = stripInvisiblePathChars(
+            typeof remoteDir === 'string' ? remoteDir : ''
+        ).trim();
+        if (!rawDir) {
+            this._panel.webview.postMessage({
+                type: 'fm-import-result',
+                success: false,
+                message: l10n.t('Missing remote path'),
+            });
+            return;
+        }
         if (isHostPath(rawDir)) {
             this._panel.webview.postMessage({
                 type: 'fm-import-result',
@@ -693,7 +715,9 @@ export class FileManagerPanel {
             return;
         }
 
-        const rawDir = typeof message.remoteDir === 'string' ? message.remoteDir.trim() : '';
+        const rawDir = stripInvisiblePathChars(
+            typeof message.remoteDir === 'string' ? message.remoteDir : ''
+        ).trim();
         if (!rawDir || isHostPath(rawDir)) {
             this._panel.webview.postMessage({
                 type: 'fm-import-result',
@@ -762,7 +786,9 @@ export class FileManagerPanel {
         }
 
         const remotePaths = (Array.isArray(message.remotePaths) ? message.remotePaths : [])
-            .map((value) => (typeof value === 'string' ? value.trim() : ''))
+            .map((value) =>
+                typeof value === 'string' ? stripInvisiblePathChars(value).trim() : ''
+            )
             .filter(Boolean);
         if (remotePaths.length === 0) {
             this._panel.webview.postMessage({
