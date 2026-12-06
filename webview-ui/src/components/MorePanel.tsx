@@ -42,10 +42,12 @@ interface MorePanelProps {
     activeDisplayId?: number;
     clockEnabled: boolean;
     clockShowSeconds: boolean;
+    clockShowDate: boolean;
     clockFontSize: number;
     clockOpacity: number;
     onClockEnabledChange: (value: boolean) => void;
     onClockShowSecondsChange: (value: boolean) => void;
+    onClockShowDateChange: (value: boolean) => void;
     onClockFontSizeChange: (value: number) => void;
     onClockOpacityChange: (value: number) => void;
 }
@@ -64,10 +66,12 @@ export function MorePanel({
     activeDisplayId,
     clockEnabled,
     clockShowSeconds,
+    clockShowDate,
     clockFontSize,
     clockOpacity,
     onClockEnabledChange,
     onClockShowSecondsChange,
+    onClockShowDateChange,
     onClockFontSizeChange,
     onClockOpacityChange,
 }: MorePanelProps) {
@@ -822,6 +826,17 @@ export function MorePanel({
                                     checked={clockShowSeconds}
                                     onChange={(event) =>
                                         onClockShowSecondsChange(event.target.checked)
+                                    }
+                                    style={{ accentColor: 'var(--vsc-blue)' }}
+                                />
+                            </label>
+                            <label className="clock-option-row">
+                                <span>{t('Show date')}</span>
+                                <input
+                                    type="checkbox"
+                                    checked={clockShowDate}
+                                    onChange={(event) =>
+                                        onClockShowDateChange(event.target.checked)
                                     }
                                     style={{ accentColor: 'var(--vsc-blue)' }}
                                 />

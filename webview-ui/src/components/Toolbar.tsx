@@ -87,10 +87,12 @@ interface ToolbarProps {
     activeDisplayId?: number;
     clockEnabled?: boolean;
     clockShowSeconds?: boolean;
+    clockShowDate?: boolean;
     clockFontSize?: number;
     clockOpacity?: number;
     onClockEnabledChange?: (enabled: boolean) => void;
     onClockShowSecondsChange?: (enabled: boolean) => void;
+    onClockShowDateChange?: (enabled: boolean) => void;
     onClockFontSizeChange?: (size: number) => void;
     onClockOpacityChange?: (opacity: number) => void;
 }
@@ -143,10 +145,12 @@ export const Toolbar = memo(function Toolbar({
     activeDisplayId,
     clockEnabled = false,
     clockShowSeconds = true,
+    clockShowDate = false,
     clockFontSize = 24,
     clockOpacity = 0.75,
     onClockEnabledChange,
     onClockShowSecondsChange,
+    onClockShowDateChange,
     onClockFontSizeChange,
     onClockOpacityChange,
 }: ToolbarProps) {
@@ -305,435 +309,467 @@ export const Toolbar = memo(function Toolbar({
     const hiddenToolIds = toolItems.slice(visibleToolCount).map((tool) => tool.id);
 
     return (
-        <div className={`toolbar-container ${toolbarPosition === 'top' ? 'toolbar-at-top' : ''}`}>
-            {/* Settings Panel */}
-            {showSettingsPanel && (
-                <SettingsPanel
-                    onClose={() => setShowSettingsPanel(false)}
-                    toolbarPosition={toolbarPosition}
-                    showDeviceSkin={showDeviceSkin}
-                    onShowDeviceSkinChange={onShowDeviceSkinChange}
-                    gradientColor1={gradientColor1}
-                    gradientColor2={gradientColor2}
-                    onGradientColor1Change={onGradientColor1Change}
-                    onGradientColor2Change={onGradientColor2Change}
-                    deviceSkinColor={deviceSkinColor}
-                    onDeviceSkinColorChange={onDeviceSkinColorChange}
-                    touchFeedback={touchFeedback}
-                    onTouchFeedbackChange={onTouchFeedbackChange}
-                    quality={quality}
-                    onQualityChange={onQualityChange}
-                    fps={fps}
-                    onFpsChange={onFpsChange}
-                    bitrate={bitrate}
-                    onBitrateChange={onBitrateChange}
-                    cursorStyle={cursorStyle}
-                    onCursorStyleChange={onCursorStyleChange}
-                    persistentMirroring={persistentMirroring}
-                    onPersistentMirroringChange={onPersistentMirroringChange}
-                    rightClickBack={rightClickBack}
-                    onRightClickBackChange={onRightClickBackChange}
-                    gridLayout={gridLayout}
-                    onGridLayoutChange={onGridLayoutChange}
-                    onResetSettings={onResetSettings}
-                />
+        <>
+            {/* Clicking anywhere outside the toolbar/panel closes the overlay. */}
+            {(showSettingsPanel || showMorePanel) && (
+                <div className="panel-backdrop" onPointerDown={closeOverlays} aria-hidden="true" />
             )}
+            <div
+                className={`toolbar-container ${toolbarPosition === 'top' ? 'toolbar-at-top' : ''}`}
+            >
+                {/* Settings Panel */}
+                {showSettingsPanel && (
+                    <SettingsPanel
+                        onClose={() => setShowSettingsPanel(false)}
+                        toolbarPosition={toolbarPosition}
+                        showDeviceSkin={showDeviceSkin}
+                        onShowDeviceSkinChange={onShowDeviceSkinChange}
+                        gradientColor1={gradientColor1}
+                        gradientColor2={gradientColor2}
+                        onGradientColor1Change={onGradientColor1Change}
+                        onGradientColor2Change={onGradientColor2Change}
+                        deviceSkinColor={deviceSkinColor}
+                        onDeviceSkinColorChange={onDeviceSkinColorChange}
+                        touchFeedback={touchFeedback}
+                        onTouchFeedbackChange={onTouchFeedbackChange}
+                        quality={quality}
+                        onQualityChange={onQualityChange}
+                        fps={fps}
+                        onFpsChange={onFpsChange}
+                        bitrate={bitrate}
+                        onBitrateChange={onBitrateChange}
+                        cursorStyle={cursorStyle}
+                        onCursorStyleChange={onCursorStyleChange}
+                        persistentMirroring={persistentMirroring}
+                        onPersistentMirroringChange={onPersistentMirroringChange}
+                        rightClickBack={rightClickBack}
+                        onRightClickBackChange={onRightClickBackChange}
+                        gridLayout={gridLayout}
+                        onGridLayoutChange={onGridLayoutChange}
+                        onResetSettings={onResetSettings}
+                    />
+                )}
 
-            {/* More Panel */}
-            {showMorePanel && (
-                <MorePanel
-                    onClose={() => setShowMorePanel(false)}
-                    toolbarPosition={toolbarPosition}
-                    hiddenTools={hiddenToolIds}
-                    screenOff={screenOff}
-                    onScreenOffChange={setScreenOff}
-                    showTouches={showTouches}
-                    onShowTouchesChange={setShowTouches}
-                    stayAwake={stayAwake}
-                    onStayAwakeChange={setStayAwake}
-                    darkMode={darkMode}
-                    onDarkModeChange={setDarkMode}
-                    activeDisplayId={activeDisplayId}
-                    clockEnabled={clockEnabled}
-                    clockShowSeconds={clockShowSeconds}
-                    clockFontSize={clockFontSize}
-                    clockOpacity={clockOpacity}
-                    onClockEnabledChange={(value) => onClockEnabledChange?.(value)}
-                    onClockShowSecondsChange={(value) => onClockShowSecondsChange?.(value)}
-                    onClockFontSizeChange={(value) => onClockFontSizeChange?.(value)}
-                    onClockOpacityChange={(value) => onClockOpacityChange?.(value)}
-                />
-            )}
+                {/* More Panel */}
+                {showMorePanel && (
+                    <MorePanel
+                        onClose={() => setShowMorePanel(false)}
+                        toolbarPosition={toolbarPosition}
+                        hiddenTools={hiddenToolIds}
+                        screenOff={screenOff}
+                        onScreenOffChange={setScreenOff}
+                        showTouches={showTouches}
+                        onShowTouchesChange={setShowTouches}
+                        stayAwake={stayAwake}
+                        onStayAwakeChange={setStayAwake}
+                        darkMode={darkMode}
+                        onDarkModeChange={setDarkMode}
+                        activeDisplayId={activeDisplayId}
+                        clockEnabled={clockEnabled}
+                        clockShowSeconds={clockShowSeconds}
+                        clockShowDate={clockShowDate}
+                        clockFontSize={clockFontSize}
+                        clockOpacity={clockOpacity}
+                        onClockEnabledChange={(value) => onClockEnabledChange?.(value)}
+                        onClockShowSecondsChange={(value) => onClockShowSecondsChange?.(value)}
+                        onClockShowDateChange={(value) => onClockShowDateChange?.(value)}
+                        onClockFontSizeChange={(value) => onClockFontSizeChange?.(value)}
+                        onClockOpacityChange={(value) => onClockOpacityChange?.(value)}
+                    />
+                )}
 
-            <div className={`toolbar ${toolbarPosition === 'top' ? 'toolbar-at-top' : ''}`}>
-                <div className="toolbar-row" ref={rowRef}>
-                    {/* Left: Device Selector */}
-                    <div className="toolbar-group" style={{ flex: 1, minWidth: 50 }}>
-                        <div className="device-selector">
-                            <button
-                                className="device-selector-btn"
-                                onClick={() => {
-                                    setShowDeviceDropdown(!showDeviceDropdown);
-                                    setShowDisplayDropdown(false);
-                                    setShowSettingsPanel(false);
-                                    setShowMorePanel(false);
-                                }}
-                            >
-                                <div className="device-info">
-                                    <div className="device-icon" style={{ position: 'relative' }}>
-                                        <Smartphone size={14} />
+                <div className={`toolbar ${toolbarPosition === 'top' ? 'toolbar-at-top' : ''}`}>
+                    <div className="toolbar-row" ref={rowRef}>
+                        {/* Left: Device Selector */}
+                        <div className="toolbar-group" style={{ flex: 1, minWidth: 50 }}>
+                            <div className="device-selector">
+                                <button
+                                    className="device-selector-btn"
+                                    onClick={() => {
+                                        setShowDeviceDropdown(!showDeviceDropdown);
+                                        setShowDisplayDropdown(false);
+                                        setShowSettingsPanel(false);
+                                        setShowMorePanel(false);
+                                    }}
+                                >
+                                    <div className="device-info">
                                         <div
-                                            className={`device-status-dot ${statusDotClass}`}
-                                            style={{
-                                                position: 'absolute',
-                                                bottom: -2,
-                                                right: -2,
-                                                border: '2px solid var(--vsc-secondary)',
-                                            }}
-                                        />
-                                    </div>
-                                    <span className="device-name">
-                                        {selectedDevice?.name || t('No Device')}
-                                    </span>
-                                </div>
-                                <ChevronDown size={10} />
-                            </button>
-
-                            {/* Device Dropdown */}
-                            {showDeviceDropdown && (
-                                <div className="toolbar-device-dropdown">
-                                    <div className="device-dropdown-header">
-                                        <span className="device-dropdown-title">
-                                            {t('Devices')}
-                                        </span>
-                                        <button
-                                            className="btn-icon"
-                                            style={{ width: 28, height: 28 }}
-                                            onClick={(e) => {
-                                                e.stopPropagation();
-                                                onRefreshDevices();
-                                            }}
-                                            title={t('Scan for devices')}
+                                            className="device-icon"
+                                            style={{ position: 'relative' }}
                                         >
-                                            <RotateCw size={14} />
-                                        </button>
-                                    </div>
-                                    <div className="device-list">
-                                        {devices.length === 0 ? (
+                                            <Smartphone size={14} />
                                             <div
+                                                className={`device-status-dot ${statusDotClass}`}
                                                 style={{
-                                                    padding: '20px',
-                                                    textAlign: 'center',
-                                                    color: 'var(--vsc-text-muted)',
-                                                    fontSize: '12px',
+                                                    position: 'absolute',
+                                                    bottom: -2,
+                                                    right: -2,
+                                                    border: '2px solid var(--vsc-secondary)',
                                                 }}
-                                            >
-                                                {t('No devices found')}
-                                            </div>
-                                        ) : (
-                                            devices.map((device) => (
-                                                <button
-                                                    key={device.id}
-                                                    className={`device-item ${
-                                                        device.id === selectedDeviceId
-                                                            ? 'selected'
-                                                            : ''
-                                                    }`}
-                                                    onClick={() => handleDeviceSelect(device.id)}
-                                                >
-                                                    <div
-                                                        className={`device-status-dot ${
-                                                            device.status === 'device'
-                                                                ? 'connected'
-                                                                : 'disconnected'
-                                                        }`}
-                                                    />
-                                                    <div className="device-item-info">
-                                                        <div className="device-item-name">
-                                                            {device.name}
-                                                        </div>
-                                                        <div className="device-item-id">
-                                                            {device.id}
-                                                        </div>
-                                                    </div>
-                                                    {device.id === selectedDeviceId && (
-                                                        <Check size={14} color="var(--vsc-green)" />
-                                                    )}
-                                                </button>
-                                            ))
-                                        )}
-                                    </div>
-                                </div>
-                            )}
-                        </div>
-                    </div>
-
-                    {/* Displays: next to device selection for quick multi-display setup */}
-                    <div className="toolbar-group toolbar-display-group" ref={displayGroupRef}>
-                        <div
-                            className={`display-selector ${
-                                toolbarPosition === 'top' ? 'open-down' : 'open-up'
-                            }`}
-                        >
-                            <button
-                                className="display-selector-btn"
-                                onClick={() => {
-                                    setShowDisplayDropdown(!showDisplayDropdown);
-                                    setShowDeviceDropdown(false);
-                                    setShowSettingsPanel(false);
-                                    setShowMorePanel(false);
-                                }}
-                                title={t('Select displays')}
-                                aria-label={t('Select displays')}
-                            >
-                                <Monitor size={14} />
-                                <span className="display-selector-label">{displaySummary}</span>
-                                <ChevronDown
-                                    size={10}
-                                    className={`device-selector-arrow ${
-                                        showDisplayDropdown ? 'open' : ''
-                                    }`}
-                                />
-                            </button>
-
-                            {showDisplayDropdown && (
-                                <div className="toolbar-display-dropdown">
-                                    <div className="device-dropdown-header">
-                                        <span className="device-dropdown-title">
-                                            {t('Displays')}
-                                        </span>
-                                        <button
-                                            className="btn-icon"
-                                            style={{ width: 24, height: 24 }}
-                                            onClick={(e) => {
-                                                e.stopPropagation();
-                                                onRefreshDisplays?.();
-                                            }}
-                                            disabled={isLoadingDisplays}
-                                            title={t('Refresh displays')}
-                                        >
-                                            <RotateCcw
-                                                size={13}
-                                                className={isLoadingDisplays ? 'icon-spin' : ''}
                                             />
-                                        </button>
+                                        </div>
+                                        <span className="device-name">
+                                            {selectedDevice?.name || t('No Device')}
+                                        </span>
                                     </div>
-                                    <div className="display-options">
-                                        {displays.length === 0 ? (
-                                            <div className="display-empty">
-                                                {isLoadingDisplays
-                                                    ? t('Detecting displays…')
-                                                    : t('No displays detected')}
-                                            </div>
-                                        ) : (
-                                            displays.map((display) => {
-                                                const selected = selectedDisplayIds.includes(
-                                                    display.id
-                                                );
-                                                return (
+                                    <ChevronDown size={10} />
+                                </button>
+
+                                {/* Device Dropdown */}
+                                {showDeviceDropdown && (
+                                    <div className="toolbar-device-dropdown">
+                                        <div className="device-dropdown-header">
+                                            <span className="device-dropdown-title">
+                                                {t('Devices')}
+                                            </span>
+                                            <button
+                                                className="btn-icon"
+                                                style={{ width: 28, height: 28 }}
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    onRefreshDevices();
+                                                }}
+                                                title={t('Scan for devices')}
+                                            >
+                                                <RotateCw size={14} />
+                                            </button>
+                                        </div>
+                                        <div className="device-list">
+                                            {devices.length === 0 ? (
+                                                <div
+                                                    style={{
+                                                        padding: '20px',
+                                                        textAlign: 'center',
+                                                        color: 'var(--vsc-text-muted)',
+                                                        fontSize: '12px',
+                                                    }}
+                                                >
+                                                    {t('No devices found')}
+                                                </div>
+                                            ) : (
+                                                devices.map((device) => (
                                                     <button
-                                                        key={display.id}
-                                                        className={`display-option${
-                                                            selected ? ' selected' : ''
+                                                        key={device.id}
+                                                        className={`device-item ${
+                                                            device.id === selectedDeviceId
+                                                                ? 'selected'
+                                                                : ''
                                                         }`}
                                                         onClick={() =>
-                                                            onToggleDisplay?.(display.id)
+                                                            handleDeviceSelect(device.id)
                                                         }
-                                                        disabled={!onToggleDisplay}
-                                                        title={t('Toggle this display')}
                                                     >
-                                                        <span className="display-option-check">
-                                                            {selected && <Check size={12} />}
-                                                        </span>
-                                                        <span className="display-option-name">
-                                                            {t('Display {0}', display.id)}
-                                                        </span>
-                                                        {display.resolution && (
-                                                            <span className="display-option-resolution">
-                                                                {display.resolution}
-                                                            </span>
+                                                        <div
+                                                            className={`device-status-dot ${
+                                                                device.status === 'device'
+                                                                    ? 'connected'
+                                                                    : 'disconnected'
+                                                            }`}
+                                                        />
+                                                        <div className="device-item-info">
+                                                            <div className="device-item-name">
+                                                                {device.name}
+                                                            </div>
+                                                            <div className="device-item-id">
+                                                                {device.id}
+                                                            </div>
+                                                        </div>
+                                                        {device.id === selectedDeviceId && (
+                                                            <Check
+                                                                size={14}
+                                                                color="var(--vsc-green)"
+                                                            />
                                                         )}
                                                     </button>
-                                                );
-                                            })
-                                        )}
+                                                ))
+                                            )}
+                                        </div>
                                     </div>
-                                    <div className="display-section-hint toolbar-display-hint">
-                                        {t('Selected displays are mirrored together in a grid.')}
-                                    </div>
-                                </div>
-                            )}
+                                )}
+                            </div>
                         </div>
-                    </div>
 
-                    {/* Center: Navigation Controls */}
-                    <div className="toolbar-group" style={{ padding: '0 4px' }} ref={navGroupRef}>
-                        <Tooltip
-                            content={t('Back')}
-                            description={t('Navigate back on device')}
-                            icon={<ChevronLeft size={10} />}
-                            iconColor="gray"
-                        >
-                            <button className="btn-icon" onClick={onBack} disabled={!isConnected}>
-                                <ChevronLeft size={14} />
-                            </button>
-                        </Tooltip>
-                        <Tooltip
-                            content={t('Home')}
-                            description={t('Go to home screen')}
-                            icon={<Circle size={8} />}
-                            iconColor="gray"
-                        >
-                            <button className="btn-icon" onClick={onHome} disabled={!isConnected}>
-                                <Circle size={10} />
-                            </button>
-                        </Tooltip>
-                        <Tooltip
-                            content={t('Recent Apps')}
-                            description={t('View recent applications')}
-                            icon={<Square size={10} />}
-                            iconColor="gray"
-                        >
-                            <button
-                                className="btn-icon"
-                                onClick={onAppView}
-                                disabled={!isConnected}
+                        {/* Displays: next to device selection for quick multi-display setup */}
+                        <div className="toolbar-group toolbar-display-group" ref={displayGroupRef}>
+                            <div
+                                className={`display-selector ${
+                                    toolbarPosition === 'top' ? 'open-down' : 'open-up'
+                                }`}
                             >
-                                <Square size={14} />
-                            </button>
-                        </Tooltip>
-                    </div>
+                                <button
+                                    className="display-selector-btn"
+                                    onClick={() => {
+                                        setShowDisplayDropdown(!showDisplayDropdown);
+                                        setShowDeviceDropdown(false);
+                                        setShowSettingsPanel(false);
+                                        setShowMorePanel(false);
+                                    }}
+                                    title={t('Select displays')}
+                                    aria-label={t('Select displays')}
+                                >
+                                    <Monitor size={14} />
+                                    <span className="display-selector-label">{displaySummary}</span>
+                                    <ChevronDown
+                                        size={10}
+                                        className={`device-selector-arrow ${
+                                            showDisplayDropdown ? 'open' : ''
+                                        }`}
+                                    />
+                                </button>
 
-                    {/* Tools: docked by default; only overflow goes into More. */}
-                    <div
-                        className="toolbar-group toolbar-tools-group"
-                        aria-label={t('Additional Tools')}
-                    >
-                        {toolItems.slice(0, visibleToolCount).map((tool) => (
+                                {showDisplayDropdown && (
+                                    <div className="toolbar-display-dropdown">
+                                        <div className="device-dropdown-header">
+                                            <span className="device-dropdown-title">
+                                                {t('Displays')}
+                                            </span>
+                                            <button
+                                                className="btn-icon"
+                                                style={{ width: 24, height: 24 }}
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    onRefreshDisplays?.();
+                                                }}
+                                                disabled={isLoadingDisplays}
+                                                title={t('Refresh displays')}
+                                            >
+                                                <RotateCcw
+                                                    size={13}
+                                                    className={isLoadingDisplays ? 'icon-spin' : ''}
+                                                />
+                                            </button>
+                                        </div>
+                                        <div className="display-options">
+                                            {displays.length === 0 ? (
+                                                <div className="display-empty">
+                                                    {isLoadingDisplays
+                                                        ? t('Detecting displays…')
+                                                        : t('No displays detected')}
+                                                </div>
+                                            ) : (
+                                                displays.map((display) => {
+                                                    const selected = selectedDisplayIds.includes(
+                                                        display.id
+                                                    );
+                                                    return (
+                                                        <button
+                                                            key={display.id}
+                                                            className={`display-option${
+                                                                selected ? ' selected' : ''
+                                                            }`}
+                                                            onClick={() =>
+                                                                onToggleDisplay?.(display.id)
+                                                            }
+                                                            disabled={!onToggleDisplay}
+                                                            title={t('Toggle this display')}
+                                                        >
+                                                            <span className="display-option-check">
+                                                                {selected && <Check size={12} />}
+                                                            </span>
+                                                            <span className="display-option-name">
+                                                                {t('Display {0}', display.id)}
+                                                            </span>
+                                                            {display.resolution && (
+                                                                <span className="display-option-resolution">
+                                                                    {display.resolution}
+                                                                </span>
+                                                            )}
+                                                        </button>
+                                                    );
+                                                })
+                                            )}
+                                        </div>
+                                        <div className="display-section-hint toolbar-display-hint">
+                                            {t(
+                                                'Selected displays are mirrored together in a grid.'
+                                            )}
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+
+                        {/* Center: Navigation Controls */}
+                        <div
+                            className="toolbar-group"
+                            style={{ padding: '0 4px' }}
+                            ref={navGroupRef}
+                        >
                             <Tooltip
-                                key={tool.id}
-                                content={tool.label}
-                                description={tool.description}
-                                icon={tool.tooltipIcon}
-                                iconColor={tool.iconColor}
+                                content={t('Back')}
+                                description={t('Navigate back on device')}
+                                icon={<ChevronLeft size={10} />}
+                                iconColor="gray"
+                            >
+                                <button
+                                    className="btn-icon"
+                                    onClick={onBack}
+                                    disabled={!isConnected}
+                                >
+                                    <ChevronLeft size={14} />
+                                </button>
+                            </Tooltip>
+                            <Tooltip
+                                content={t('Home')}
+                                description={t('Go to home screen')}
+                                icon={<Circle size={8} />}
+                                iconColor="gray"
+                            >
+                                <button
+                                    className="btn-icon"
+                                    onClick={onHome}
+                                    disabled={!isConnected}
+                                >
+                                    <Circle size={10} />
+                                </button>
+                            </Tooltip>
+                            <Tooltip
+                                content={t('Recent Apps')}
+                                description={t('View recent applications')}
+                                icon={<Square size={10} />}
+                                iconColor="gray"
+                            >
+                                <button
+                                    className="btn-icon"
+                                    onClick={onAppView}
+                                    disabled={!isConnected}
+                                >
+                                    <Square size={14} />
+                                </button>
+                            </Tooltip>
+                        </div>
+
+                        {/* Tools: docked by default; only overflow goes into More. */}
+                        <div
+                            className="toolbar-group toolbar-tools-group"
+                            aria-label={t('Additional Tools')}
+                        >
+                            {toolItems.slice(0, visibleToolCount).map((tool) => (
+                                <Tooltip
+                                    key={tool.id}
+                                    content={tool.label}
+                                    description={tool.description}
+                                    icon={tool.tooltipIcon}
+                                    iconColor={tool.iconColor}
+                                    position="top"
+                                    align="right"
+                                >
+                                    <button
+                                        className="btn-icon"
+                                        onClick={tool.onClick}
+                                        aria-label={tool.label}
+                                    >
+                                        {tool.icon}
+                                    </button>
+                                </Tooltip>
+                            ))}
+                        </div>
+
+                        {/* Right: Actions */}
+                        <div className="toolbar-group" ref={actionsGroupRef}>
+                            <Tooltip
+                                content={isConnected ? t('Stop Mirroring') : t('Start Mirroring')}
+                                description={
+                                    isConnected
+                                        ? t('Stop screen mirroring session')
+                                        : t('Begin screen mirroring session')
+                                }
+                                icon={isConnected ? <StopIcon size={10} /> : <Play size={10} />}
+                                iconColor={isConnected ? 'red' : 'green'}
                                 position="top"
                                 align="right"
                             >
                                 <button
                                     className="btn-icon"
-                                    onClick={tool.onClick}
-                                    aria-label={tool.label}
+                                    onClick={isConnected ? onStop : onStart}
+                                    disabled={isConnecting}
+                                    style={{
+                                        color: isConnected ? 'var(--vsc-red)' : 'var(--vsc-green)',
+                                    }}
                                 >
-                                    {tool.icon}
+                                    {isConnected ? <StopIcon size={14} /> : <Play size={14} />}
                                 </button>
                             </Tooltip>
-                        ))}
-                    </div>
-
-                    {/* Right: Actions */}
-                    <div className="toolbar-group" ref={actionsGroupRef}>
-                        <Tooltip
-                            content={isConnected ? t('Stop Mirroring') : t('Start Mirroring')}
-                            description={
-                                isConnected
-                                    ? t('Stop screen mirroring session')
-                                    : t('Begin screen mirroring session')
-                            }
-                            icon={isConnected ? <StopIcon size={10} /> : <Play size={10} />}
-                            iconColor={isConnected ? 'red' : 'green'}
-                            position="top"
-                            align="right"
-                        >
-                            <button
-                                className="btn-icon"
-                                onClick={isConnected ? onStop : onStart}
-                                disabled={isConnecting}
-                                style={{
-                                    color: isConnected ? 'var(--vsc-red)' : 'var(--vsc-green)',
-                                }}
+                            <Tooltip
+                                content={isCapturing ? t('Capturing…') : t('Screenshot')}
+                                description={t('Capture device screen to clipboard')}
+                                icon={<Camera size={10} />}
+                                iconColor="blue"
+                                position="top"
+                                align="right"
                             >
-                                {isConnected ? <StopIcon size={14} /> : <Play size={14} />}
-                            </button>
-                        </Tooltip>
-                        <Tooltip
-                            content={isCapturing ? t('Capturing…') : t('Screenshot')}
-                            description={t('Capture device screen to clipboard')}
-                            icon={<Camera size={10} />}
-                            iconColor="blue"
-                            position="top"
-                            align="right"
-                        >
-                            <button
-                                className="btn-icon"
-                                onClick={onScreenshot}
-                                disabled={!isConnected || isCapturing}
+                                <button
+                                    className="btn-icon"
+                                    onClick={onScreenshot}
+                                    disabled={!isConnected || isCapturing}
+                                >
+                                    {isCapturing ? (
+                                        <Loader2 size={14} className="icon-spin" />
+                                    ) : (
+                                        <Camera size={14} />
+                                    )}
+                                </button>
+                            </Tooltip>
+                            <Tooltip
+                                content={t('Open in New Window')}
+                                description={t('Move mirror into a separate VS Code window')}
+                                icon={<ExternalLink size={10} />}
+                                iconColor="blue"
+                                position="top"
+                                align="right"
                             >
-                                {isCapturing ? (
-                                    <Loader2 size={14} className="icon-spin" />
-                                ) : (
-                                    <Camera size={14} />
-                                )}
-                            </button>
-                        </Tooltip>
-                        <Tooltip
-                            content={t('Open in New Window')}
-                            description={t('Move mirror into a separate VS Code window')}
-                            icon={<ExternalLink size={10} />}
-                            iconColor="blue"
-                            position="top"
-                            align="right"
-                        >
-                            <button
-                                className="btn-icon"
-                                onClick={onOpenInNewWindow}
-                                disabled={!onOpenInNewWindow}
+                                <button
+                                    className="btn-icon"
+                                    onClick={onOpenInNewWindow}
+                                    disabled={!onOpenInNewWindow}
+                                >
+                                    <ExternalLink size={14} />
+                                </button>
+                            </Tooltip>
+                            <Tooltip
+                                content={t('More Options')}
+                                description={t('APK install & additional tools')}
+                                icon={<MoreVertical size={10} />}
+                                iconColor="blue"
+                                position="top"
+                                align="right"
                             >
-                                <ExternalLink size={14} />
-                            </button>
-                        </Tooltip>
-                        <Tooltip
-                            content={t('More Options')}
-                            description={t('APK install & additional tools')}
-                            icon={<MoreVertical size={10} />}
-                            iconColor="blue"
-                            position="top"
-                            align="right"
-                        >
-                            <button
-                                className="btn-icon"
-                                onClick={() => {
-                                    setShowMorePanel(!showMorePanel);
-                                    setShowSettingsPanel(false);
-                                    setShowDeviceDropdown(false);
-                                    setShowDisplayDropdown(false);
-                                }}
+                                <button
+                                    className="btn-icon"
+                                    onClick={() => {
+                                        setShowMorePanel(!showMorePanel);
+                                        setShowSettingsPanel(false);
+                                        setShowDeviceDropdown(false);
+                                        setShowDisplayDropdown(false);
+                                    }}
+                                >
+                                    <MoreVertical size={14} />
+                                </button>
+                            </Tooltip>
+                            <Tooltip
+                                content={t('Settings')}
+                                description={t('Configure quality, FPS & audio options')}
+                                icon={<Settings size={10} />}
+                                iconColor="gray"
+                                position="top"
+                                align="right"
                             >
-                                <MoreVertical size={14} />
-                            </button>
-                        </Tooltip>
-                        <Tooltip
-                            content={t('Settings')}
-                            description={t('Configure quality, FPS & audio options')}
-                            icon={<Settings size={10} />}
-                            iconColor="gray"
-                            position="top"
-                            align="right"
-                        >
-                            <button
-                                className="btn-icon"
-                                onClick={() => {
-                                    setShowSettingsPanel(!showSettingsPanel);
-                                    setShowMorePanel(false);
-                                    setShowDeviceDropdown(false);
-                                    setShowDisplayDropdown(false);
-                                }}
-                            >
-                                <Settings size={14} />
-                            </button>
-                        </Tooltip>
+                                <button
+                                    className="btn-icon"
+                                    onClick={() => {
+                                        setShowSettingsPanel(!showSettingsPanel);
+                                        setShowMorePanel(false);
+                                        setShowDeviceDropdown(false);
+                                        setShowDisplayDropdown(false);
+                                    }}
+                                >
+                                    <Settings size={14} />
+                                </button>
+                            </Tooltip>
+                        </div>
                     </div>
                 </div>
             </div>
-        </div>
+        </>
     );
 });

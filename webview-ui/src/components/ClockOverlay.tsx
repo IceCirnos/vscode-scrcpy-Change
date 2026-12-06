@@ -8,7 +8,7 @@ import {
     type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { GripVertical, X } from 'lucide-react';
-import { t } from '../i18n';
+import { getLocale, t } from '../i18n';
 
 export interface ClockPosition {
     x: number;
@@ -18,6 +18,7 @@ export interface ClockPosition {
 interface ClockOverlayProps {
     position: ClockPosition;
     showSeconds: boolean;
+    showDate: boolean;
     fontSize: number;
     opacity: number;
     onPositionChange: (position: ClockPosition) => void;
@@ -43,6 +44,7 @@ function pad(value: number): string {
 export function ClockOverlay({
     position,
     showSeconds,
+    showDate,
     fontSize,
     opacity,
     onPositionChange,
@@ -110,7 +112,7 @@ export function ClockOverlay({
 
         window.addEventListener('resize', reclamp);
         return () => window.removeEventListener('resize', reclamp);
-    }, [commitPosition, fontSize, showSeconds]);
+    }, [commitPosition, fontSize, showDate, showSeconds]);
 
     // Re-adopt persisted positions (e.g. after a settings reset) while not dragging.
     useEffect(() => {
@@ -174,6 +176,13 @@ export function ClockOverlay({
     const time = `${pad(now.getHours())}:${pad(now.getMinutes())}${
         showSeconds ? `:${pad(now.getSeconds())}` : ''
     }`;
+    const date = showDate
+        ? now.toLocaleDateString(getLocale() === 'zh-CN' ? 'zh-CN' : 'en-US', {
+              year: 'numeric',
+              month: '2-digit',
+              day: '2-digit',
+          })
+        : '';
 
     return (
         <div
@@ -195,7 +204,10 @@ export function ClockOverlay({
             onMouseDown={(event) => event.stopPropagation()}
             onClick={(event) => event.stopPropagation()}
         >
-            <span className="clock-time">{time}</span>
+            <div className="clock-readout">
+                {showDate && <span className="clock-date">{date}</span>}
+                <span className="clock-time">{time}</span>
+            </div>
             <button
                 type="button"
                 className="clock-handle"

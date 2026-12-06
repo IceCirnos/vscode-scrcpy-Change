@@ -6,6 +6,17 @@
 > `scrcpyEnhanced.*` prefix, and the sidebar is `scrcpyEnhancedSidebar`, so both
 > extensions can be installed and distinguished in the same VS Code.
 
+## [1.4.4] - 2026-12-06
+
+### ⚙️ Settings & Mirror
+
+- Frame rate can now be entered manually (1–240 FPS) in addition to the
+  30/60/90 presets; the value survives reloads.
+- The floating clock can optionally show the date above the time. It is off by
+  default and can be enabled from More Options.
+- Clicking any empty area outside the Settings or More Options panel now closes
+  it, so the X button and the toolbar toggle are no longer the only way out.
+
 ## [1.4.3] - 2026-12-06
 
 ### 📁 Device File Manager

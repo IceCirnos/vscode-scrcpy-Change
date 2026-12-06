@@ -89,6 +89,7 @@ export function SettingsPanel({
 }: SettingsPanelProps) {
     const [localQuality, setLocalQuality] = useState(quality);
     const [localBitrate, setLocalBitrate] = useState(bitrate);
+    const [localFps, setLocalFps] = useState(fps);
     const [showQualityDropdown, setShowQualityDropdown] = useState(false);
     const [showFPSDropdown, setShowFPSDropdown] = useState(false);
     const [showBitrateDropdown, setShowBitrateDropdown] = useState(false);
@@ -107,6 +108,10 @@ export function SettingsPanel({
     useEffect(() => {
         setLocalBitrate(bitrate);
     }, [bitrate]);
+
+    useEffect(() => {
+        setLocalFps(fps);
+    }, [fps]);
 
     const handleQualitySave = () => {
         let value = parseInt(localQuality, 10);
@@ -127,7 +132,22 @@ export function SettingsPanel({
     };
 
     const handleFpsChange = (newFps: string) => {
+        setLocalFps(newFps);
         onFpsChange?.(newFps);
+        setShowFPSDropdown(false);
+    };
+
+    const handleFpsSave = () => {
+        let value = parseInt(localFps, 10);
+        if (isNaN(value) || value < 1) {
+            value = 60;
+        }
+        if (value > 240) {
+            value = 240;
+        }
+        const fpsStr = String(value);
+        setLocalFps(fpsStr);
+        onFpsChange?.(fpsStr);
         setShowFPSDropdown(false);
     };
 
@@ -324,7 +344,10 @@ export function SettingsPanel({
                                 <span className="setting-label">{t('Frame Rate')}</span>
                             </div>
                             <div className="setting-value">
-                                <span>{fpsOptions.find((f) => f.value === fps)?.label}</span>
+                                <span>
+                                    {fpsOptions.find((f) => f.value === fps)?.label ??
+                                        t('{0} FPS', fps)}
+                                </span>
                             </div>
                         </button>
 
@@ -358,6 +381,52 @@ export function SettingsPanel({
                                         )}
                                     </button>
                                 ))}
+
+                                {/* Custom frame rate */}
+                                <div className="custom-input-section">
+                                    <div className="custom-input-row">
+                                        <div
+                                            className="dropdown-item-icon"
+                                            style={{
+                                                background: 'rgba(210, 153, 34, 0.2)',
+                                                width: 32,
+                                                height: 32,
+                                                color: 'var(--vsc-yellow)',
+                                            }}
+                                        >
+                                            <Edit3 size={12} />
+                                        </div>
+                                        <input
+                                            type="number"
+                                            className="custom-input"
+                                            placeholder={t('Custom')}
+                                            min={1}
+                                            max={240}
+                                            step={1}
+                                            value={localFps}
+                                            onChange={(e) => setLocalFps(e.target.value)}
+                                            onKeyDown={(e) => e.key === 'Enter' && handleFpsSave()}
+                                        />
+                                        <button
+                                            className="btn"
+                                            style={{ padding: '6px 12px', fontSize: '10px' }}
+                                            onClick={handleFpsSave}
+                                        >
+                                            <Check size={8} />
+                                            {t('Save')}
+                                        </button>
+                                    </div>
+                                    <div
+                                        style={{
+                                            fontSize: 9,
+                                            color: 'var(--vsc-text-muted)',
+                                            marginTop: 6,
+                                            marginLeft: 40,
+                                        }}
+                                    >
+                                        {t('1-240 FPS (device limit applies)')}
+                                    </div>
+                                </div>
                             </div>
                         )}
                     </div>

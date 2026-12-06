@@ -1,6 +1,8 @@
 export const zhCore: Record<string, string> = {
     '{0} Mbps': '{0} Mbps',
+    '1-240 FPS (device limit applies)': '1-240 FPS（受设备上限限制）',
     '{0} displays': '{0} 个显示屏',
+    '{0} FPS': '{0} FPS',
     '{0}%': '{0}%',
     '{0}px': '{0}px',
     '20 Mbps': '20 Mbps',
@@ -133,6 +135,7 @@ export const zhCore: Record<string, string> = {
     'Selected displays are mirrored together in a grid.': '选中的显示屏将同时以网格形式镜像显示。',
     Settings: '设置',
     'Show a draggable clock over the mirror': '在投屏画面上显示可拖动的时钟',
+    'Show date': '显示日期',
     'Show Device Skin': '显示设备外壳',
     'Show seconds': '显示秒数',
     'Side by side': '并排显示',

@@ -103,6 +103,7 @@ export default function MirrorApp() {
     const rightClickBack = settings.rightClickBack !== false;
     const clockEnabled = settings.clockEnabled ?? false;
     const clockShowSeconds = settings.clockShowSeconds ?? true;
+    const clockShowDate = settings.clockShowDate ?? false;
     const clockFontSize = settings.clockFontSize ?? 24;
     const clockOpacity = settings.clockOpacity ?? 0.75;
     const clockPosition = settings.clockPosition ?? DEFAULT_CLOCK_POSITION;
@@ -756,6 +757,11 @@ export default function MirrorApp() {
         [updateSetting]
     );
 
+    const handleClockShowDateChange = useCallback(
+        (enabled: boolean) => updateSetting('clockShowDate', enabled),
+        [updateSetting]
+    );
+
     const handleClockFontSizeChange = useCallback(
         (size: number) => updateSetting('clockFontSize', size),
         [updateSetting]
@@ -920,6 +926,7 @@ export default function MirrorApp() {
                             <ClockOverlay
                                 position={clockPosition}
                                 showSeconds={clockShowSeconds}
+                                showDate={clockShowDate}
                                 fontSize={clockFontSize}
                                 opacity={clockOpacity}
                                 onPositionChange={handleClockPositionChange}
@@ -983,10 +990,12 @@ export default function MirrorApp() {
                 activeDisplayId={activeDisplayId}
                 clockEnabled={clockEnabled}
                 clockShowSeconds={clockShowSeconds}
+                clockShowDate={clockShowDate}
                 clockFontSize={clockFontSize}
                 clockOpacity={clockOpacity}
                 onClockEnabledChange={handleClockEnabledChange}
                 onClockShowSecondsChange={handleClockShowSecondsChange}
+                onClockShowDateChange={handleClockShowDateChange}
                 onClockFontSizeChange={handleClockFontSizeChange}
                 onClockOpacityChange={handleClockOpacityChange}
             />

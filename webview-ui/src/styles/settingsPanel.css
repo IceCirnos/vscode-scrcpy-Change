@@ -21,6 +21,16 @@
   animation: slideDown 0.2s ease;
 }
 
+/* Invisible click-catcher behind the Settings / More panel. Clicking any empty
+   area (the mirror, the editor background) closes the panel. The toolbar itself
+   sits above it so its buttons stay usable while a panel is open. */
+.panel-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 49;
+  background: transparent;
+}
+
 .panel-header {
   display: flex;
   align-items: center;

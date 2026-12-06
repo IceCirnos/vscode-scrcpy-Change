@@ -27,6 +27,8 @@ export interface AppSettings {
     /** Floating clock shown over the mirrored screen. */
     clockEnabled?: boolean;
     clockShowSeconds?: boolean;
+    /** Show the calendar date above the clock time. */
+    clockShowDate?: boolean;
     /** Clock font size in pixels. */
     clockFontSize?: number;
     /** Clock background alpha, from 0.1 to 1. */
@@ -56,6 +58,7 @@ const DEFAULT_SETTINGS: AppSettings = {
     gridLayout: 'auto',
     clockEnabled: false,
     clockShowSeconds: true,
+    clockShowDate: false,
     clockFontSize: 24,
     clockOpacity: 0.75,
     clockPosition: { x: 12, y: 12 },
@@ -87,10 +90,11 @@ export function useSettingsStorage() {
                     migratedSettings.quality = '0';
                 }
 
-                // Validate fps (must be 30, 60, or 90)
-                if (!['30', '60', '90'].includes(migratedSettings.fps || '')) {
-                    migratedSettings.fps = '60';
-                }
+                // Validate fps: any whole number in the supported range, since the
+                // settings panel also accepts a custom value.
+                const fpsNum = parseInt(migratedSettings.fps || '', 10);
+                migratedSettings.fps =
+                    Number.isFinite(fpsNum) && fpsNum >= 1 && fpsNum <= 240 ? String(fpsNum) : '60';
 
                 // Validate bitrate (must be > 0, default to 8 if invalid)
                 const bitrateNum = parseFloat(migratedSettings.bitrate || '8');
@@ -139,6 +143,10 @@ export function useSettingsStorage() {
                     typeof migratedSettings.clockShowSeconds === 'boolean'
                         ? migratedSettings.clockShowSeconds
                         : true;
+                migratedSettings.clockShowDate =
+                    typeof migratedSettings.clockShowDate === 'boolean'
+                        ? migratedSettings.clockShowDate
+                        : false;
                 migratedSettings.clockFontSize = Number.isFinite(migratedSettings.clockFontSize)
                     ? Math.round(clamp(migratedSettings.clockFontSize!, 12, 48))
                     : 24;
