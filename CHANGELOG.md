@@ -6,6 +6,17 @@
 > `scrcpyEnhanced.*` prefix, and the sidebar is `scrcpyEnhancedSidebar`, so both
 > extensions can be installed and distinguished in the same VS Code.
 
+## [1.4.3] - 2026-12-06
+
+### 📁 Device File Manager
+
+- Remember the browsing session. Switching to another editor tab no longer
+  reloads the webview, and closing/reopening the panel restores the last device,
+  directory, tree expansion, sort order and back/forward history instead of
+  starting over at `/sdcard`.
+- A location is remembered per device, so reconnecting a previously used device
+  returns to where you left off.
+
 ## [1.4.2] - 2026-12-06
 
 ### 🐚 ADB Shell

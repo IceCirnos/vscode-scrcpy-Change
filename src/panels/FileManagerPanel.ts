@@ -8,6 +8,25 @@ import { webviewInitialState } from '../i18n';
 import { DeviceManager } from '../services/DeviceManager';
 import { DeviceFileService } from '../services/DeviceFileService';
 
+type SortKey = 'name' | 'mtime' | 'size';
+
+/** Last browsing location for one device, restored when the panel reopens. */
+interface SavedLocation {
+    path: string;
+    root: boolean;
+    expanded: string[];
+    sortKey: SortKey;
+    sortDir: 1 | -1;
+}
+
+interface SavedFileManagerState {
+    lastDeviceId?: string;
+    locations: Record<string, SavedLocation>;
+}
+
+const SAVED_STATE_KEY = 'scrcpyEnhanced.fileManager.state';
+const MAX_SAVED_DEVICES = 20;
+
 export class FileManagerPanel {
     public static currentPanel: FileManagerPanel | undefined;
     public static readonly viewType = 'scrcpyEnhancedFileManager';
@@ -20,6 +39,7 @@ export class FileManagerPanel {
     private _deviceManager: DeviceManager | null = null;
     private _fileService: DeviceFileService;
     private readonly _cacheDir: vscode.Uri;
+    private _savedState: SavedFileManagerState;
 
     public static createOrShow(context: vscode.ExtensionContext) {
         const column = vscode.window.activeTextEditor
@@ -37,8 +57,10 @@ export class FileManagerPanel {
             column || vscode.ViewColumn.One,
             {
                 enableScripts: true,
-                // No decoder, canvas or stream to keep alive - the listing is re-fetched
-                // on reveal, so retaining the whole React tree only costs memory.
+                // Keep the React tree (path, tree expansion, sort order) alive
+                // while another editor tab is focused. Without this VS Code
+                // destroys the webview context and every return starts over.
+                retainContextWhenHidden: true,
                 localResourceRoots: [context.extensionUri, context.globalStorageUri],
             }
         );
@@ -56,6 +78,11 @@ export class FileManagerPanel {
         this._extensionUri = context.extensionUri;
         this._fileService = new DeviceFileService();
         this._cacheDir = vscode.Uri.joinPath(context.globalStorageUri, 'file-manager-cache');
+        const storedState = context.globalState.get<SavedFileManagerState>(SAVED_STATE_KEY);
+        this._savedState =
+            storedState && typeof storedState === 'object' && storedState.locations
+                ? storedState
+                : { locations: {} };
 
         this._deviceManager = new DeviceManager(context, {
             onDeviceList: (devices) => {
@@ -146,6 +173,9 @@ export class FileManagerPanel {
                             message.deviceId
                         );
                         break;
+                    case 'fm-save-state':
+                        await this._handleSaveState(message);
+                        break;
                 }
             },
             null,
@@ -158,7 +188,15 @@ export class FileManagerPanel {
 
         // Try to resolve a preferred device and tell the UI, so it can auto-load listings.
         try {
-            const deviceId = (await this._deviceManager?.getPreferredDevice()) || null;
+            const devices = (await this._deviceManager?.enumerateDevices()) ?? [];
+            const savedDeviceId = this._savedState.lastDeviceId;
+            const savedDeviceConnected =
+                savedDeviceId !== undefined &&
+                devices.some((device) => device.id === savedDeviceId && device.status === 'device');
+            const deviceId =
+                (savedDeviceConnected ? savedDeviceId : null) ||
+                (await this._deviceManager?.getPreferredDevice()) ||
+                null;
             if (deviceId) {
                 await this._deviceManager?.selectDevice(deviceId);
                 this._panel.webview.postMessage({ type: 'device-selected', deviceId });
@@ -678,6 +716,50 @@ export class FileManagerPanel {
         }
     }
 
+    private async _handleSaveState(message: {
+        deviceId?: string;
+        path?: string;
+        root?: boolean;
+        expanded?: string[];
+        sortKey?: string;
+        sortDir?: number;
+    }): Promise<void> {
+        const deviceId =
+            typeof message.deviceId === 'string' && message.deviceId.trim()
+                ? message.deviceId.trim()
+                : null;
+        const dirPath = typeof message.path === 'string' ? message.path.trim() : '';
+        if (!deviceId || !dirPath) return;
+
+        const expanded = Array.isArray(message.expanded)
+            ? message.expanded
+                  .filter((p): p is string => typeof p === 'string' && p.startsWith('/'))
+                  .slice(0, 1000)
+            : [];
+        const sortKey: SortKey =
+            message.sortKey === 'mtime' || message.sortKey === 'size' ? message.sortKey : 'name';
+
+        const locations: Record<string, SavedLocation> = {
+            ...this._savedState.locations,
+            [deviceId]: {
+                path: dirPath,
+                root: message.root === true,
+                expanded,
+                sortKey,
+                sortDir: message.sortDir === -1 ? -1 : 1,
+            },
+        };
+
+        // Keep the persisted map small if many devices are used over time.
+        for (const key of Object.keys(locations)) {
+            if (Object.keys(locations).length <= MAX_SAVED_DEVICES) break;
+            if (key !== deviceId) delete locations[key];
+        }
+
+        this._savedState = { lastDeviceId: deviceId, locations };
+        await this._context.globalState.update(SAVED_STATE_KEY, this._savedState);
+    }
+
     private _openWithOsDefault(localFsPath: string): Promise<void> {
         return new Promise((resolve, reject) => {
             const platform = process.platform;
@@ -728,9 +810,13 @@ export class FileManagerPanel {
         const htmlPath = path.join(this._extensionUri.fsPath, 'media', 'webview.html');
         let html = fs.readFileSync(htmlPath, 'utf8');
 
+        const lastDeviceId = this._savedState.lastDeviceId;
+        const savedLocation = lastDeviceId ? this._savedState.locations[lastDeviceId] : undefined;
         const initialState = {
             view: 'fileManager',
-            defaultPath: '/sdcard',
+            defaultPath: savedLocation?.path ?? '/sdcard',
+            lastDeviceId,
+            savedLocation,
         };
 
         html = html.replace(/{{styleUri}}/g, styleUri.toString());

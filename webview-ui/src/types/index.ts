@@ -235,6 +235,15 @@ export type WebviewMessage =
           requestId?: number;
       }
     | { command: 'fm-check-root'; deviceId?: string }
+    | {
+          command: 'fm-save-state';
+          deviceId?: string;
+          path: string;
+          root?: boolean;
+          expanded?: string[];
+          sortKey?: string;
+          sortDir?: number;
+      }
     | { command: 'fm-open-file'; path: string; deviceId?: string; root?: boolean }
     | { command: 'fm-delete'; path: string; isDir?: boolean; deviceId?: string; root?: boolean }
     | { command: 'fm-export'; path: string; isDir?: boolean; deviceId?: string; root?: boolean }

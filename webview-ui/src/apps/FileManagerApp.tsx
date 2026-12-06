@@ -34,14 +34,41 @@ import { DeviceSelector } from '../components/DeviceSelector';
 import { useVSCodeMessages } from '../hooks';
 import type { DeviceFsEntry, DeviceListItem, ExtensionMessage, WebviewMessage } from '../types';
 import { getLocale, t } from '../i18n';
+import { vscode } from '../vscode';
 import '../styles/fileManager.css';
+
+type SortKey = 'name' | 'mtime' | 'size';
+
+type SavedLocationState = {
+    path: string;
+    root: boolean;
+    expanded: string[];
+    sortKey?: SortKey;
+    sortDir?: 1 | -1;
+};
 
 type InitialState = {
     view?: string;
     defaultPath?: string;
+    lastDeviceId?: string;
+    savedLocation?: SavedLocationState;
 };
 
-type SortKey = 'name' | 'mtime' | 'size';
+/**
+ * UI state persisted through `vscode.getState()` / `setState()`. VS Code
+ * destroys a webview's DOM when its tab is hidden unless the panel retains
+ * context, so this is what lets the file manager come back on the same path.
+ */
+type PersistedUiState = {
+    deviceId?: string | null;
+    currentPath?: string;
+    root?: boolean;
+    expanded?: string[];
+    sortKey?: SortKey;
+    sortDir?: 1 | -1;
+    history?: string[];
+    historyIndex?: number;
+};
 
 const SIDEBAR_DEFAULT_WIDTH = 280;
 const SIDEBAR_MIN_WIDTH = 180;
@@ -88,6 +115,34 @@ function stripTreePaths<T>(record: Record<string, T>, root: string): Record<stri
 
 function getInitialState(): InitialState {
     return window.__VSCODE_SCRCPY_INITIAL_STATE__ ?? {};
+}
+
+function isSortKey(value: unknown): value is SortKey {
+    return value === 'name' || value === 'mtime' || value === 'size';
+}
+
+function readBootState(initial: InitialState): PersistedUiState {
+    const stored = vscode.getState() as PersistedUiState | undefined;
+    if (stored && typeof stored === 'object' && typeof stored.currentPath === 'string') {
+        return {
+            ...stored,
+            sortKey: isSortKey(stored.sortKey) ? stored.sortKey : 'name',
+            sortDir: stored.sortDir === -1 ? -1 : 1,
+        };
+    }
+
+    const saved = initial.savedLocation;
+    const path = saved?.path ?? initial.defaultPath ?? '/sdcard';
+    return {
+        deviceId: initial.lastDeviceId ?? null,
+        currentPath: path,
+        root: saved?.root === true,
+        expanded: saved?.expanded ?? [],
+        sortKey: isSortKey(saved?.sortKey) ? saved.sortKey : 'name',
+        sortDir: saved?.sortDir === -1 ? -1 : 1,
+        history: [path],
+        historyIndex: 0,
+    };
 }
 
 function normalizePath(p: string): string {
@@ -260,8 +315,10 @@ function TreeNode({
 }
 
 export default function FileManagerApp() {
-    const initial = getInitialState();
-    const defaultPath = normalizePath(initial.defaultPath ?? '/sdcard');
+    // Resolve once per webview load: either the context-preserved state (hidden
+    // tab) or the host-saved location passed in the initial HTML (panel reopen).
+    const [boot] = useState(() => readBootState(getInitialState()));
+    const defaultPath = normalizePath(boot.currentPath ?? '/sdcard');
 
     const [devices, setDevices] = useState<DeviceListItem[]>([]);
     const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
@@ -272,8 +329,8 @@ export default function FileManagerApp() {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | undefined>(undefined);
     const [query, setQuery] = useState('');
-    const [sortKey, setSortKey] = useState<SortKey>('name');
-    const [sortDir, setSortDir] = useState<1 | -1>(1);
+    const [sortKey, setSortKey] = useState<SortKey>(boot.sortKey ?? 'name');
+    const [sortDir, setSortDir] = useState<1 | -1>(boot.sortDir ?? 1);
     const [openStatus, setOpenStatus] = useState<
         { level: 'info' | 'success' | 'error'; message: string } | undefined
     >(undefined);
@@ -283,13 +340,13 @@ export default function FileManagerApp() {
     const [renameError, setRenameError] = useState<string | undefined>(undefined);
     const [renaming, setRenaming] = useState(false);
     const [refreshSeq, setRefreshSeq] = useState(0);
-    const [root, setRoot] = useState(false);
+    const [root, setRoot] = useState(boot.root === true);
     const [rootChecking, setRootChecking] = useState(false);
 
     const [treeChildren, setTreeChildren] = useState<Record<string, DeviceFsEntry[]>>({});
     const [treeLoading, setTreeLoading] = useState<Record<string, boolean>>({});
     const [treeErrors, setTreeErrors] = useState<Record<string, string>>({});
-    const [expanded, setExpanded] = useState<Set<string>>(new Set());
+    const [expanded, setExpanded] = useState<Set<string>>(() => new Set(boot.expanded ?? []));
 
     const [sidebarWidth, setSidebarWidth] = useState<number>(readStoredSidebarWidth);
     const [resizingSidebar, setResizingSidebar] = useState(false);
@@ -324,8 +381,21 @@ export default function FileManagerApp() {
     const expandedRef = useRef(expanded);
     expandedRef.current = expanded;
 
-    const historyRef = useRef<string[]>([defaultPath]);
-    const [historyIndex, setHistoryIndex] = useState(0);
+    // Tracks the device whose location this webview currently represents. A
+    // re-created webview keeps it, so the host's `device-selected` does not
+    // reset the restored path. Picking another device still resets.
+    const bootDeviceIdRef = useRef<string | null>(boot.deviceId ?? null);
+
+    const bootHistory = useMemo(() => {
+        const restored = (boot.history ?? []).map(normalizePath).filter(Boolean);
+        return restored.length > 0 ? restored : [defaultPath];
+    }, [boot, defaultPath]);
+    const historyRef = useRef<string[]>(bootHistory);
+    const [historyIndex, setHistoryIndex] = useState(() => {
+        const savedIndex =
+            typeof boot.historyIndex === 'number' ? boot.historyIndex : bootHistory.length - 1;
+        return Math.max(0, Math.min(bootHistory.length - 1, savedIndex));
+    });
 
     const showPendingStatus = useCallback((message: string) => {
         if (openStatusTimerRef.current) {
@@ -384,15 +454,27 @@ export default function FileManagerApp() {
                 case 'device-list':
                     setDevices(message.devices);
                     break;
-                case 'device-selected':
+                case 'device-selected': {
+                    // The host re-announces the device after a webview reload.
+                    // Keep the restored path/tree when it is the same device;
+                    // only a real device switch starts over at the default path.
+                    const sameDevice =
+                        bootDeviceIdRef.current !== null &&
+                        bootDeviceIdRef.current === message.deviceId;
+                    bootDeviceIdRef.current = message.deviceId;
                     setSelectedDeviceId(message.deviceId);
+                    if (sameDevice) {
+                        break;
+                    }
                     setRoot(false);
                     setRootChecking(false);
                     setExpanded(new Set());
                     clearTree();
-                    historyRef.current = [normalizePath(currentPathRef.current)];
+                    historyRef.current = [defaultPath];
                     setHistoryIndex(0);
+                    setCurrentPath(defaultPath);
                     break;
+                }
                 case 'fm-dir':
                     if (
                         message.requestId !== undefined &&
@@ -585,7 +667,7 @@ export default function FileManagerApp() {
                     break;
             }
         },
-        [clearTree, dropTreeSubtree, showTempStatus]
+        [clearTree, defaultPath, dropTreeSubtree, showTempStatus]
     );
 
     const { postMessage } = useVSCodeMessages(handleMessage);
@@ -666,6 +748,48 @@ export default function FileManagerApp() {
     useEffect(() => {
         setAddressDraft(currentPath);
     }, [currentPath]);
+
+    // Persist the browsing session for both reload paths: `setState` covers a
+    // hidden tab whose DOM is destroyed, and `fm-save-state` lets the host
+    // restore the same location after the panel is closed and reopened.
+    useEffect(() => {
+        const path = normalizePath(currentPath);
+        const expandedPaths = Array.from(expanded);
+        const state: PersistedUiState = {
+            deviceId: selectedDeviceId,
+            currentPath: path,
+            root,
+            expanded: expandedPaths,
+            sortKey,
+            sortDir,
+            history: historyRef.current,
+            historyIndex,
+        };
+        try {
+            vscode.setState(state);
+        } catch {
+            // Persistence is best-effort; browsing still works without it.
+        }
+        if (!selectedDeviceId) return;
+        postMessage({
+            command: 'fm-save-state',
+            deviceId: selectedDeviceId,
+            path,
+            root,
+            expanded: expandedPaths,
+            sortKey,
+            sortDir,
+        });
+    }, [
+        selectedDeviceId,
+        currentPath,
+        root,
+        expanded,
+        sortKey,
+        sortDir,
+        historyIndex,
+        postMessage,
+    ]);
 
     const treeRoots = useMemo<DeviceFsEntry[]>(
         () => [
