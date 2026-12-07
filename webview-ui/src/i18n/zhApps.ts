@@ -14,9 +14,9 @@ export const zhApps: Record<string, string> = {
     'Device path must start with "/", e.g. /sdcard/Download.':
         '设备路径必须以 "/" 开头，例如 /sdcard/Download。',
     'Device paths (one per line)': '设备路径（每行一个）',
-    'Device target folder': '设备目标文件夹',
-    'Use an absolute path. If the destination is an existing folder, the original name is kept.':
-        '请使用绝对路径。如果目标是已存在的文件夹，将保留原文件名。',
+    'Device destination': '设备目标路径',
+    'A trailing "/" imports into that folder. An existing folder without it also imports into the folder; otherwise the path is the new name (single item).':
+        '末尾带 "/" 表示导入到该文件夹；不带 "/" 时，若该文件夹已存在也会导入其中，否则该路径作为新的文件名（仅限单个项目）。',
     'Browse files…': '浏览文件…',
     'Browse folder…': '浏览文件夹…',
     Duplicate: '创建副本',
@@ -37,9 +37,12 @@ export const zhApps: Record<string, string> = {
     'Import to device': '导入到设备',
     'Importing…': '正在导入…',
     'Local destination path': '本地目标路径',
+    'Local destination (folder or new name)': '本地目标（文件夹或新文件名）',
     'Local paths (one per line)': '本地路径（每行一个）',
     'Local paths may be files or folders. Device paths start with "/".':
         '本地路径可以是文件或文件夹；设备路径以 "/" 开头。',
+    'Absolute path. A trailing separator keeps the original name; otherwise the path is the new name (single item).':
+        '使用绝对路径。末尾带分隔符时保留原文件名；否则该路径作为新的文件名（仅限单个项目）。',
     Modified: '修改时间',
     Name: '名称',
     'Name cannot be empty.': '名称不能为空。',

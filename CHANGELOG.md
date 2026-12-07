@@ -6,6 +6,15 @@
 > `scrcpyEnhanced.*` prefix, and the sidebar is `scrcpyEnhancedSidebar`, so both
 > extensions can be installed and distinguished in the same VS Code.
 
+## [1.4.7] - 2026-12-07
+
+### 📁 Device File Manager
+
+- Quick import can now rename on the way to the device. A device destination
+  ending in `/` still imports into that folder, while a plain path is used as
+  the new name: local `photo.jpg` + `/sdcard/renamed.jpg` lands as `renamed.jpg`.
+  Existing folders are still detected, and multi-item imports require a folder.
+
 ## [1.4.6] - 2026-12-06
 
 ### 📁 Device File Manager

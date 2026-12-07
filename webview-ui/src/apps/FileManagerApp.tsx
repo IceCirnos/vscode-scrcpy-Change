@@ -1131,7 +1131,8 @@ export default function FileManagerApp() {
             }
             setTransferMode(mode);
             setTransferError(undefined);
-            setTransferRemoteDir(currentPath);
+            const folder = currentPath.endsWith('/') ? currentPath : `${currentPath}/`;
+            setTransferRemoteDir(folder);
             setTransferRemotePaths(currentPath);
             setTransferLocalPaths(readStoredText(QUICK_IMPORT_LOCAL_KEY));
             setTransferLocalTarget(readStoredText(QUICK_EXPORT_TARGET_KEY));
@@ -1528,7 +1529,7 @@ export default function FileManagerApp() {
                                 />
 
                                 <label className="fm-rename-label" htmlFor="fm-transfer-remote-dir">
-                                    {t('Device target folder')}
+                                    {t('Device destination')}
                                 </label>
                                 <input
                                     id="fm-transfer-remote-dir"
@@ -1538,13 +1539,13 @@ export default function FileManagerApp() {
                                         setTransferRemoteDir(e.target.value);
                                         if (transferError) setTransferError(undefined);
                                     }}
-                                    placeholder="/sdcard/Download"
+                                    placeholder="/sdcard/Download/new-name.jpg"
                                     spellCheck={false}
                                     autoComplete="off"
                                 />
                                 <div className="fm-transfer-hint">
                                     {t(
-                                        'Local paths may be files or folders. Device paths start with "/".'
+                                        'A trailing "/" imports into that folder. An existing folder without it also imports into the folder; otherwise the path is the new name (single item).'
                                     )}
                                 </div>
 
@@ -1612,7 +1613,7 @@ export default function FileManagerApp() {
                                     className="fm-rename-label"
                                     htmlFor="fm-transfer-local-target"
                                 >
-                                    {t('Local destination path')}
+                                    {t('Local destination (folder or new name)')}
                                 </label>
                                 <input
                                     id="fm-transfer-local-target"
@@ -1622,13 +1623,13 @@ export default function FileManagerApp() {
                                         setTransferLocalTarget(e.target.value);
                                         if (transferError) setTransferError(undefined);
                                     }}
-                                    placeholder={'D:\\Download'}
+                                    placeholder={'D:\\Download\\new-name.jpg'}
                                     spellCheck={false}
                                     autoComplete="off"
                                 />
                                 <div className="fm-transfer-hint">
                                     {t(
-                                        'Use an absolute path. If the destination is an existing folder, the original name is kept.'
+                                        'Absolute path. A trailing separator keeps the original name; otherwise the path is the new name (single item).'
                                     )}
                                 </div>
 

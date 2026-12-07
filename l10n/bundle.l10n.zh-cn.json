@@ -173,6 +173,8 @@
     "Local path does not exist: {0}": "本地路径不存在：{0}",
     "Nothing to export.": "没有可导出的内容。",
     "Nothing to import.": "没有可导入的内容。",
+    "Renaming needs a single item; import multiple items into a folder.": "重命名只能用于单个项目；导入多个项目时请选择文件夹。",
+    "Importing multiple items needs a folder target ending with \"/\".": "导入多个项目时，目标必须是带 \"/\" 的文件夹路径。",
     "One or more files": "一个或多个文件",
     "Root access is not available on this device.": "此设备不支持 Root 权限。",
     "Root access was denied on this device.": "此设备拒绝了 Root 权限。",

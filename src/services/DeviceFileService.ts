@@ -255,6 +255,9 @@ export class DeviceFileService {
      * For root-only paths the file is streamed with `exec-out`; directories are
      * staged to a temporary, shell-readable path first and then pulled normally.
      *
+     * Directory names are preserved (the pull appends the source folder name).
+     * A file destination that ends with a name is used as the new name.
+     *
      * A directory pull that fails on some unreadable descendants still copies the
      * readable ones; that returns a warning string instead of throwing.
      */
@@ -468,6 +471,9 @@ export class DeviceFileService {
     /**
      * Push local files/folders into a device directory.
      *
+     * `toPath` overrides the destination path for a single item, so an import
+     * can rename the file or folder on the way in.
+     *
      * Root destinations are unreachable by the adb sync service, so the content
      * is pushed to a temporary shell-readable directory and copied with `su`.
      */
@@ -475,7 +481,8 @@ export class DeviceFileService {
         deviceId: string,
         remoteDir: string,
         localPaths: readonly string[],
-        asRoot = false
+        asRoot = false,
+        toPath?: string
     ): Promise<void> {
         const dir = normalizeRemotePath(remoteDir);
         if (!dir) {
@@ -485,9 +492,15 @@ export class DeviceFileService {
             throw new Error(l10n.t('Nothing to import.'));
         }
 
-        await this.run(deviceId, `mkdir -p ${quote(dir)}`, asRoot, COMMAND_TIMEOUT_MS);
+        const renameTarget = toPath ? normalizeRemotePath(toPath) : undefined;
+        if (renameTarget && localPaths.length > 1) {
+            throw new Error(
+                l10n.t('Renaming needs a single item; import multiple items into a folder.')
+            );
+        }
 
         if (!asRoot) {
+            await this.run(deviceId, `mkdir -p ${quote(dir)}`, false, COMMAND_TIMEOUT_MS);
             for (const localPath of localPaths) {
                 const name = localBasename(localPath);
                 if (!name) {
@@ -496,7 +509,11 @@ export class DeviceFileService {
                 // Pass the final remote path instead of just the directory: adb
                 // derives the name from the local path otherwise, and on Windows
                 // that truncates the name when the local path has non-ASCII text.
-                await this.pushLocalPath(deviceId, localPath, joinRemotePath(dir, name));
+                await this.pushLocalPath(
+                    deviceId,
+                    localPath,
+                    renameTarget ?? joinRemotePath(dir, name)
+                );
             }
             return;
         }
@@ -523,15 +540,18 @@ export class DeviceFileService {
                 stagedNames.push(name);
             }
 
-            const commands = stagedNames.map((name) => {
+            const commands = stagedNames.map((name, index) => {
                 const staged = `${stageRoot}/${name}`;
-                const target = `${dir}/${name}`;
+                const target =
+                    renameTarget && index === 0 ? renameTarget : joinRemotePath(dir, name);
+                const parent = path.posix.dirname(target);
                 // Plain `cp -r` rather than `cp -a`: the staged files are owned by
                 // `shell`, and root-only destinations usually belong to another
                 // uid (root, or an app). Match the destination directory instead.
                 return (
-                    `cp -r ${quote(staged)} ${quote(dir)}/ && ` +
-                    `(chown -R $(stat -L -c '%u:%g' ${quote(dir)}) ${quote(target)} 2>/dev/null || true)`
+                    `mkdir -p ${quote(parent)} && ` +
+                    `cp -r ${quote(staged)} ${quote(target)} && ` +
+                    `(chown -R $(stat -L -c '%u:%g' ${quote(parent)}) ${quote(target)} 2>/dev/null || true)`
                 );
             });
             if (commands.length > 0) {

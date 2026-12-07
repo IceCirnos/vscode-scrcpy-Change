@@ -750,9 +750,36 @@ export class FileManagerPanel {
             return;
         }
 
+        // A trailing slash means "import into this folder". Without it an existing
+        // folder is still a folder; a new path becomes the new name for one item.
+        let toPath: string | undefined;
+        if (!rawDir.endsWith('/')) {
+            const info = await this._fileService
+                .statPath(deviceId, dir, message.root === true)
+                .catch(() => undefined);
+            if (localPaths.length === 1) {
+                if (info && !info.isDir) toPath = dir;
+            } else if (!info?.isDir) {
+                this._panel.webview.postMessage({
+                    type: 'fm-import-result',
+                    success: false,
+                    message: l10n.t(
+                        'Importing multiple items needs a folder target ending with "/".'
+                    ),
+                });
+                return;
+            }
+        }
+
         try {
             this._panel.webview.postMessage({ type: 'fm-operation-started', operation: 'import' });
-            await this._fileService.importPaths(deviceId, dir, localPaths, message.root === true);
+            await this._fileService.importPaths(
+                deviceId,
+                dir,
+                localPaths,
+                message.root === true,
+                toPath
+            );
             this._panel.webview.postMessage({
                 type: 'fm-import-result',
                 success: true,
@@ -837,6 +864,9 @@ export class FileManagerPanel {
             });
             return;
         }
+
+        // A folder target keeps the original names; for a single file a plain
+        // local path is the new name. Directory exports keep the source name.
 
         try {
             this._panel.webview.postMessage({ type: 'fm-operation-started', operation: 'export' });

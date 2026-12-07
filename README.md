@@ -117,6 +117,7 @@
 - **重命名**：支持普通目录和 Root 目录；空名称、`.`、`..`、包含斜杠等非法名称会被拒绝，目标已存在时不会覆盖
 - **Root 权限**：一键检测并启用 Root，兼容 toybox、Magisk 等不同 `su` 实现，可浏览、删除、导入导出仅 root 可访问的目录
 - **快速导入 / 导出**：点击「导入」打开快速传输面板，直接粘贴本地路径与设备路径即可导入或导出，无需逐层选择；支持 Windows/POSIX 路径、带引号的路径和 `file://` URI，每行一个可批量处理
+- **传输时重命名**：设备目标以 `/` 结尾表示导入到文件夹；不带 `/` 时该路径作为新的文件名，例如本地 `C:\Pictures\photo.jpg` + 目标 `/sdcard/renamed.jpg` 会直接推送为 `renamed.jpg`（单文件/文件夹）
 - **路径自动清理**：自动移除从聊天、日志或浏览器复制路径时夹带的不可见方向控制字符（如 `U+202A`），避免“本地路径不存在”的误报
 - **中文路径兼容**：自动规避 Windows 版 adb 在非 ASCII 本地路径下截断远端文件名、以及导出目录时报 `Illegal byte sequence` 的问题；目录使用逐文件安全传输
 - **导入与导出**：支持文件或整个文件夹；root 目录会先暂存到 fork 专属的 `/data/local/tmp` 路径再传输；传输超过 10 分钟会明确超时，避免界面一直停留在“正在导入/导出”
@@ -311,7 +312,7 @@ npm run compile
 也可以直接安装发布包：
 
 ```powershell
-code --install-extension "vscode-scrcpy-enhanced-1.4.6.vsix" --force
+code --install-extension "vscode-scrcpy-enhanced-1.4.7.vsix" --force
 ```
 
 ---
