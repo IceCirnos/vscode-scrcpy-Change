@@ -6,6 +6,13 @@
 > `scrcpyEnhanced.*` prefix, and the sidebar is `scrcpyEnhancedSidebar`, so both
 > extensions can be installed and distinguished in the same VS Code.
 
+## [1.4.13] - 2026-12-08
+
+### 🪵 Logcat
+
+- The filter box has an (i) button that shows the supported query syntax on hover
+  or keyboard focus.
+
 ## [1.4.12] - 2026-12-08
 
 ### 🪵 Logcat

@@ -166,6 +166,10 @@
 
 /* Filter Bar */
 .enhanced-logs-filter-bar {
+  /* backdrop-filter makes this a stacking context; without an explicit z-index
+     the log stream paints over the search syntax help panel. */
+  position: relative;
+  z-index: 10;
   background: rgba(22, 27, 34, 0.7);
   backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--vsc-border);
@@ -512,6 +516,55 @@
   background: var(--vsc-blue);
   border-color: var(--vsc-blue);
   color: white;
+}
+
+/* Search syntax help: hover/focus the (i) button to reveal the supported keys. */
+.enhanced-logs-search-help {
+  position: relative;
+  display: flex;
+}
+
+.enhanced-logs-search-help-panel {
+  display: none;
+  position: absolute;
+  top: calc(100% + 10px);
+  right: -8px;
+  z-index: 20;
+  width: min(340px, calc(100vw - 40px));
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--vsc-border);
+  background: rgba(22, 27, 34, 0.98);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.4);
+  color: var(--vsc-text-muted);
+  font-size: 11px;
+  line-height: 1.7;
+}
+
+/* Bridges the gap between the button and the panel so hover is not lost. */
+.enhanced-logs-search-help-panel::before {
+  content: '';
+  position: absolute;
+  top: -10px;
+  left: 0;
+  right: 0;
+  height: 10px;
+}
+
+.enhanced-logs-search-help:hover .enhanced-logs-search-help-panel,
+.enhanced-logs-search-help:focus-within .enhanced-logs-search-help-panel {
+  display: block;
+}
+
+.enhanced-logs-search-help-title {
+  color: var(--vsc-text);
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.enhanced-logs-search-help-panel code {
+  color: var(--vsc-blue);
+  font-family: var(--vscode-editor-font-family, monospace);
 }
 
 /* Quick Filters */

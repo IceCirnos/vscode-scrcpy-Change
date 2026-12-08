@@ -5,6 +5,7 @@ import {
     ChevronDown,
     Code,
     FileText,
+    Info,
     Package,
     Pause,
     Play,
@@ -478,6 +479,40 @@ export function EnhancedLogsPanel({
                             >
                                 Aa
                             </button>
+                            <span className="enhanced-logs-search-help">
+                                <button
+                                    className="enhanced-logs-search-option"
+                                    type="button"
+                                    aria-label={t('Search syntax')}
+                                >
+                                    <Info size={12} />
+                                </button>
+                                <div className="enhanced-logs-search-help-panel" role="tooltip">
+                                    <div className="enhanced-logs-search-help-title">
+                                        {t('Search syntax')}
+                                    </div>
+                                    <div>
+                                        <code>tag:</code> <code>package:</code>{' '}
+                                        <code>process:</code> <code>message:</code>{' '}
+                                        <code>line:</code> <code>level:</code> <code>age:</code>{' '}
+                                        <code>is:crash</code> <code>is:stacktrace</code>
+                                    </div>
+                                    <div>
+                                        <code>-</code> {t('Exclude (-)')} · <code>~</code>{' '}
+                                        {t('Regex (~)')} · <code>&amp;</code> {t('And (&)')} ·{' '}
+                                        <code>|</code> {t('Or (|)')} · <code>( )</code>{' '}
+                                        {t('Group ( )')}
+                                    </div>
+                                    <div>
+                                        <code>package:mine</code> {t('matches the selected app')}
+                                    </div>
+                                    <div>
+                                        {t(
+                                            'Plain text matches the message, tag and process name. Quote values that contain spaces.'
+                                        )}
+                                    </div>
+                                </div>
+                            </span>
                         </div>
                     </div>
 
