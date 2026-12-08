@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { Check, Copy, Loader2, Search, Square, SquareTerminal, Terminal } from 'lucide-react';
+import {
+    Check,
+    ChevronDown,
+    ChevronUp,
+    Copy,
+    Loader2,
+    Search,
+    Square,
+    SquareTerminal,
+    Terminal,
+} from 'lucide-react';
 // Imported by path, not through the barrel: the barrel drags Toolbar, VideoCanvas
 // and the rest into this view's chunk and undoes the code split.
 import { DeviceSelector } from '../components/DeviceSelector';
@@ -52,6 +62,7 @@ async function copyToClipboard(text: string): Promise<boolean> {
 export default function ShellLogsApp() {
     const [devices, setDevices] = useState<DeviceListItem[]>([]);
     const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
+    const [headerCollapsed, setHeaderCollapsed] = useState(false);
 
     const [shellCommand, setShellCommand] = useState<string>('');
     const [shellResult, setShellResult] = useState<ShellCommandResult | null>(null);
@@ -293,20 +304,31 @@ export default function ShellLogsApp() {
 
     return (
         <div className="sl-root">
-            <div className="sl-topbar">
+            <div className={`sl-topbar${headerCollapsed ? ' compact' : ''}`}>
                 <div className="sl-title">
                     <div className="sl-title-badge">
                         <Terminal size={14} />
                     </div>
-                    <div className="sl-title-text">
-                        <div className="sl-title-primary">{t('ADB Shell')}</div>
-                        <div className="sl-title-secondary">
-                            {t('Run shell commands, take screenshots, record screen, and more')}
+                    {!headerCollapsed && (
+                        <div className="sl-title-text">
+                            <div className="sl-title-primary">{t('ADB Shell')}</div>
+                            <div className="sl-title-secondary">
+                                {t('Run shell commands, take screenshots, record screen, and more')}
+                            </div>
                         </div>
-                    </div>
+                    )}
                 </div>
 
                 <div className="sl-topbar-right">
+                    <button
+                        className="btn-icon focus-ring"
+                        title={headerCollapsed ? t('Expand') : t('Collapse')}
+                        aria-expanded={!headerCollapsed}
+                        onClick={() => setHeaderCollapsed((value) => !value)}
+                        type="button"
+                    >
+                        {headerCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+                    </button>
                     <button
                         className="sl-btn sl-terminal-btn focus-ring"
                         onClick={() => postMessage({ command: 'shell-open-terminal' })}

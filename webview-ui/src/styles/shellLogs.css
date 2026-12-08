@@ -13,15 +13,36 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 16px;
+  padding: 10px 14px;
+  min-width: 0;
+  gap: 8px;
   border-bottom: 1px solid var(--vsc-border);
   background: var(--vsc-bg);
+}
+
+/* Collapsed header keeps only the badge and actions. */
+.sl-topbar.compact {
+  padding: 4px 10px;
+}
+
+.sl-topbar.compact .sl-title-badge {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
 }
 
 .sl-title {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.sl-title-text {
+  min-width: 0;
+  overflow: hidden;
 }
 
 .sl-title-badge {
@@ -44,24 +65,38 @@
   font-weight: 600;
   color: var(--vsc-text);
   line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sl-title-secondary {
   font-size: 10px;
   color: var(--vsc-text-muted);
   line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sl-topbar-right {
   display: flex;
   gap: 8px;
   align-items: center;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.sl-topbar-right .device-selector {
+  flex: 0 1 200px;
+  min-width: 90px;
 }
 
 .sl-terminal-btn {
   height: 34px;
   border-radius: 10px;
   white-space: nowrap;
+  flex: 0 0 auto;
 }
 
 .sl-terminal-btn:hover:not(:disabled) {
@@ -577,11 +612,6 @@
 @media (max-width: 640px) {
   .sl-quick-list {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .sl-topbar {
-    flex-wrap: wrap;
-    gap: 10px;
   }
 
   .sl-output-meta {

@@ -8,6 +8,7 @@ import {
     CheckCircle2,
     ChevronDown,
     ChevronRight,
+    ChevronUp,
     Copy,
     Download,
     File as FileIcon,
@@ -353,6 +354,7 @@ export default function FileManagerApp() {
 
     const [devices, setDevices] = useState<DeviceListItem[]>([]);
     const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
+    const [headerCollapsed, setHeaderCollapsed] = useState(false);
 
     const [currentPath, setCurrentPath] = useState<string>(defaultPath);
     const [addressDraft, setAddressDraft] = useState<string>(defaultPath);
@@ -1662,20 +1664,31 @@ export default function FileManagerApp() {
                 </div>
             )}
 
-            <div className="fm-topbar">
+            <div className={`fm-topbar${headerCollapsed ? ' compact' : ''}`}>
                 <div className="fm-title">
                     <div className="fm-title-badge">
                         <FolderTree size={15} />
                     </div>
-                    <div className="fm-title-text">
-                        <div className="fm-title-primary">{t('Device File Manager')}</div>
-                        <div className="fm-title-secondary">
-                            {t('Browse folders on your connected Android device')}
+                    {!headerCollapsed && (
+                        <div className="fm-title-text">
+                            <div className="fm-title-primary">{t('Device File Manager')}</div>
+                            <div className="fm-title-secondary">
+                                {t('Browse folders on your connected Android device')}
+                            </div>
                         </div>
-                    </div>
+                    )}
                 </div>
 
                 <div className="fm-topbar-right">
+                    <button
+                        className="btn-icon focus-ring"
+                        title={headerCollapsed ? t('Expand') : t('Collapse')}
+                        aria-expanded={!headerCollapsed}
+                        onClick={() => setHeaderCollapsed((value) => !value)}
+                        type="button"
+                    >
+                        {headerCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+                    </button>
                     <DeviceSelector
                         devices={devices}
                         selectedDeviceId={selectedDeviceId}

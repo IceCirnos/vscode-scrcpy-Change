@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Activity, AlertTriangle } from 'lucide-react';
+import { Activity, AlertTriangle, ChevronDown, ChevronUp } from 'lucide-react';
 // Imported by path, not through the barrel: the barrel drags Toolbar, VideoCanvas
 // and the rest into this view's chunk and undoes the code split.
 import { DeviceSelector } from '../components/DeviceSelector';
@@ -42,6 +42,7 @@ function emptyLogStats(): LogStats {
 export default function LogcatApp() {
     const [devices, setDevices] = useState<DeviceListItem[]>([]);
     const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
+    const [headerCollapsed, setHeaderCollapsed] = useState(false);
 
     const [logcatRunning, setLogcatRunning] = useState(false);
     const [logcatError, setLogcatError] = useState<string | undefined>(undefined);
@@ -205,20 +206,31 @@ export default function LogcatApp() {
 
     return (
         <div className="logcat-root">
-            <div className="logcat-header">
+            <div className={`logcat-header${headerCollapsed ? ' compact' : ''}`}>
                 <div className="logcat-title-section">
                     <div className="logcat-icon-badge">
                         <Activity size={18} />
                     </div>
-                    <div className="logcat-title-content">
-                        <h1 className="logcat-title">{t('ADB Logcat')}</h1>
-                        <p className="logcat-subtitle">
-                            {t('Real-time Android device logs with filtering and search')}
-                        </p>
-                    </div>
+                    {!headerCollapsed && (
+                        <div className="logcat-title-content">
+                            <h1 className="logcat-title">{t('ADB Logcat')}</h1>
+                            <p className="logcat-subtitle">
+                                {t('Real-time Android device logs with filtering and search')}
+                            </p>
+                        </div>
+                    )}
                 </div>
 
                 <div className="logcat-header-actions">
+                    <button
+                        className="btn-icon focus-ring"
+                        title={headerCollapsed ? t('Expand') : t('Collapse')}
+                        aria-expanded={!headerCollapsed}
+                        onClick={() => setHeaderCollapsed((value) => !value)}
+                        type="button"
+                    >
+                        {headerCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+                    </button>
                     {logcatRunning && (
                         <div className="logcat-stats">
                             {stats.errors > 0 && (

@@ -6,6 +6,15 @@
 > `scrcpyEnhanced.*` prefix, and the sidebar is `scrcpyEnhancedSidebar`, so both
 > extensions can be installed and distinguished in the same VS Code.
 
+## [1.4.11] - 2026-12-08
+
+### 🧭 Layout
+
+- The File Manager, Logcat and ADB Shell headers are more compact and can be
+  folded down to the icon with the new chevron button.
+- Narrow views no longer wrap the header onto a second line. Long titles
+  truncate with an ellipsis and the device picker shrinks to fit.
+
 ## [1.4.10] - 2026-12-08
 
 ### 🖥️ Mirror
