@@ -6,6 +6,14 @@
 > `scrcpyEnhanced.*` prefix, and the sidebar is `scrcpyEnhancedSidebar`, so both
 > extensions can be installed and distinguished in the same VS Code.
 
+## [1.4.14] - 2026-12-08
+
+### 🪵 Logcat
+
+- Soft wrap and Compact start enabled.
+- Auto-scroll no longer switches itself off: only real user scrolling pauses it,
+  and the view re-pins after row heights are measured.
+
 ## [1.4.13] - 2026-12-08
 
 ### 🪵 Logcat

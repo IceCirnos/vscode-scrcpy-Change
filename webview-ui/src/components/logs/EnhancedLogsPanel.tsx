@@ -91,8 +91,8 @@ export function EnhancedLogsPanel({
     const [appSearchQuery, setAppSearchQuery] = useState('');
     const [autoScroll, setAutoScroll] = useState(true);
     const [showRaw, setShowRaw] = useState(false);
-    const [softWrap, setSoftWrap] = useState(false);
-    const [compact, setCompact] = useState(false);
+    const [softWrap, setSoftWrap] = useState(true);
+    const [compact, setCompact] = useState(true);
     const [dropdownPosition, setDropdownPosition] = useState({ top: 0, left: 0 });
 
     // Refs
@@ -189,30 +189,40 @@ export function EnhancedLogsPanel({
         estimateHeight: ESTIMATED_ROW_HEIGHT,
     });
 
+    const lastVisibleId = filteredLogs.length > 0 ? filteredLogs[filteredLogs.length - 1].id : '';
+
+    // Only user input may turn following on or off. Programmatic pins and row
+    // remeasurement also fire scroll events; deriving the state from those made
+    // auto-scroll switch itself off mid-stream.
+    const userScrolledRef = useRef(false);
+    const noteUserScroll = useCallback(() => {
+        userScrolledRef.current = true;
+    }, []);
+
     const handleScroll = useCallback(() => {
         // Android Studio: scrolling up stops following the tail; reaching the
         // bottom resumes it. The status-bar button toggles it explicitly.
         const element = scrollRef.current;
-        if (element) {
+        if (element && userScrolledRef.current) {
+            userScrolledRef.current = false;
             const distance = element.scrollHeight - element.scrollTop - element.clientHeight;
             setAutoScroll(distance <= 8);
         }
         onVirtualScroll();
     }, [onVirtualScroll, scrollRef]);
 
-    const lastVisibleId = filteredLogs.length > 0 ? filteredLogs[filteredLogs.length - 1].id : '';
-
     // Re-pin when the tail changes, auto-scroll is toggled, or row layout changes
-    // (the Raw switch). Doing it on every render created a scroll/measure feedback
-    // loop: scrollToBottom fired a scroll event, the viewport update re-rendered,
-    // and the effect scrolled again while ResizeObserver was still measuring.
+    // (the Raw switch, soft wrap, compact). Doing it on every render created a
+    // scroll/measure feedback loop: scrollToBottom fired a scroll event, the
+    // viewport update re-rendered, and the effect scrolled again while
+    // ResizeObserver was still measuring.
     useLayoutEffect(() => {
         if (!autoScroll) {
             return;
         }
         const frame = requestAnimationFrame(scrollToBottom);
         return () => cancelAnimationFrame(frame);
-    }, [autoScroll, lastVisibleId, showRaw, scrollToBottom]);
+    }, [autoScroll, lastVisibleId, showRaw, softWrap, compact, scrollToBottom]);
 
     const toggleLevel = useCallback((level: LogcatLevel) => {
         setFilters((prev) => {
@@ -601,6 +611,10 @@ export function EnhancedLogsPanel({
                         }`}
                         ref={scrollRef}
                         onScroll={handleScroll}
+                        onWheel={noteUserScroll}
+                        onTouchMove={noteUserScroll}
+                        onPointerDown={noteUserScroll}
+                        onKeyDown={noteUserScroll}
                     >
                         <div className="enhanced-logs-stream-inner">
                             <div style={{ height: virtualWindow.paddingTop }} aria-hidden="true" />

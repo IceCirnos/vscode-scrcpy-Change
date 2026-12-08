@@ -284,10 +284,16 @@ export function useVirtualList({
         // Assigning `scrollHeight` (instead of the scrollable maximum) makes the
         // browser clamp the value on every call, which keeps firing scroll events
         // while ResizeObserver remeasures rows. Skip writes when already pinned.
-        const target = Math.max(0, element.scrollHeight - element.clientHeight);
-        if (Math.abs(element.scrollTop - target) > 1) {
-            element.scrollTop = target;
-        }
+        const pin = () => {
+            const target = Math.max(0, element.scrollHeight - element.clientHeight);
+            if (Math.abs(element.scrollTop - target) > 1) {
+                element.scrollTop = target;
+            }
+        };
+        pin();
+        // Row measurement can change the total height after this frame, which
+        // would leave the view a few rows short of the new bottom.
+        requestAnimationFrame(pin);
     }, []);
 
     return {
