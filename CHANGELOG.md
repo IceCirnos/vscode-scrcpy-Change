@@ -6,6 +6,13 @@
 > `scrcpyEnhanced.*` prefix, and the sidebar is `scrcpyEnhancedSidebar`, so both
 > extensions can be installed and distinguished in the same VS Code.
 
+## [1.4.9] - 2026-12-08
+
+### 🪵 Logcat
+
+- Fixed the device picker being covered by the log view. The header now sits
+  above the body in the stacking order, so the device dropdown is fully visible.
+
 ## [1.4.8] - 2026-12-08
 
 ### 🪵 Logcat
