@@ -311,7 +311,7 @@ export const Toolbar = memo(function Toolbar({
     return (
         <>
             {/* Clicking anywhere outside the toolbar/panel closes the overlay. */}
-            {(showSettingsPanel || showMorePanel) && (
+            {(showSettingsPanel || showMorePanel || showDeviceDropdown || showDisplayDropdown) && (
                 <div className="panel-backdrop" onPointerDown={closeOverlays} aria-hidden="true" />
             )}
             <div

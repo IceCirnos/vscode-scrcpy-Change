@@ -6,6 +6,13 @@
 > `scrcpyEnhanced.*` prefix, and the sidebar is `scrcpyEnhancedSidebar`, so both
 > extensions can be installed and distinguished in the same VS Code.
 
+## [1.4.10] - 2026-12-08
+
+### 🖥️ Mirror
+
+- The device and display pickers now close when you click any empty area, the
+  same as the Settings and More panels.
+
 ## [1.4.9] - 2026-12-08
 
 ### 🪵 Logcat

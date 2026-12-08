@@ -2,7 +2,7 @@
     "name": "vscode-scrcpy-enhanced",
     "displayName": "%extension.displayName%",
     "description": "%extension.description%",
-    "version": "1.4.9",
+    "version": "1.4.10",
     "publisher": "scrcpy-fork",
     "engines": {
         "vscode": "^1.85.0"
