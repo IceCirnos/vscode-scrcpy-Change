@@ -594,6 +594,22 @@
   padding: 6px;
 }
 
+/* Android Studio shows unwrapped lines and scrolls horizontally by default. */
+.enhanced-logs-stream:not(.soft-wrap) {
+  overflow-x: auto;
+}
+
+.enhanced-logs-stream.soft-wrap {
+  overflow-x: hidden;
+}
+
+.enhanced-logs-stream:not(.soft-wrap) .enhanced-log-message,
+.enhanced-logs-stream:not(.soft-wrap) .enhanced-log-raw-message {
+  white-space: pre;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+
 /* Log Entry Row */
 .enhanced-log-entry {
   display: flex;
@@ -677,6 +693,30 @@
 
 .enhanced-log-pid {
   opacity: 0.7;
+}
+
+.enhanced-log-package {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(188, 140, 255, 0.12);
+  color: #bc8cff;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Compact hides time, PID and package, keeping tag and message. */
+.enhanced-logs-stream.compact .enhanced-log-time,
+.enhanced-logs-stream.compact .enhanced-log-pid,
+.enhanced-logs-stream.compact .enhanced-log-package {
+  display: none;
+}
+
+.enhanced-logs-stream.compact .enhanced-log-entry {
+  padding-top: 4px;
+  padding-bottom: 4px;
+  margin-bottom: 2px;
 }
 
 .enhanced-log-message {
@@ -884,6 +924,23 @@
 /* Error group header styling */
 .enhanced-log-entry.is-group-start .enhanced-log-message {
   font-weight: 600;
+}
+
+/* Synthetic PROCESS STARTED / PROCESS ENDED divider. */
+.enhanced-log-entry.is-marker {
+  justify-content: center;
+  padding: 4px 12px;
+  background: rgba(88, 166, 255, 0.08);
+  border-left-color: transparent;
+  color: var(--vsc-text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+}
+
+.enhanced-log-marker-text {
+  width: 100%;
+  text-align: center;
 }
 
 /* Animations */

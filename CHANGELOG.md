@@ -6,6 +6,19 @@
 > `scrcpyEnhanced.*` prefix, and the sidebar is `scrcpyEnhancedSidebar`, so both
 > extensions can be installed and distinguished in the same VS Code.
 
+## [1.4.12] - 2026-12-08
+
+### 🪵 Logcat
+
+- The filter box now accepts Android Studio-style key-value queries:
+  `tag:`, `package:`, `process:`, `message:`, `line:`, `level:`, `age:`,
+  `is:crash`, `is:stacktrace`, plus `-` negation, `~` regex, `&`, `|` and
+  parentheses. `package:mine` follows the selected app.
+- Each row shows the resolved package/process name, and an app filter now emits
+  `PROCESS STARTED` / `PROCESS ENDED` markers and follows the app after a restart.
+- New Soft wrap (off by default) and Compact toggles. Scrolling up pauses
+  auto-scroll; reaching the bottom resumes it, like Android Studio.
+
 ## [1.4.11] - 2026-12-08
 
 ### 🧭 Layout

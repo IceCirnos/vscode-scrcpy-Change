@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { LogcatEntry, LogcatLevel } from '../types';
+import { compileLogcatQuery } from '../utils/logcatQuery';
 
 export const ALL_LOG_LEVELS: LogcatLevel[] = ['V', 'D', 'I', 'W', 'E', 'F'];
 
@@ -25,51 +26,31 @@ function getLogId(entry: LogcatEntry): number {
     return match ? Number(match[1]) : 0;
 }
 
-function createRegex(filters: LogcatFilterState): RegExp | null {
-    const query = filters.searchQuery.trim();
-    if (!query || !filters.useRegex) {
-        return null;
-    }
-    try {
-        return new RegExp(query, filters.caseSensitive ? 'g' : 'gi');
-    } catch {
-        return null;
-    }
-}
-
-function regexMatches(regex: RegExp, value: string): boolean {
-    regex.lastIndex = 0;
-    return regex.test(value);
-}
-
 /** Shared by the buffer and any caller that needs the same matching semantics. */
-export function matchesLogFilters(entry: LogcatEntry, filters: LogcatFilterState): boolean {
+export function matchesLogFilters(
+    entry: LogcatEntry,
+    filters: LogcatFilterState,
+    selectedApp?: string | null
+): boolean {
     if (!filters.levels.has(entry.level)) {
         return false;
     }
 
-    const query = filters.searchQuery.trim();
-    if (!query) {
-        return true;
-    }
-
-    const regex = createRegex(filters);
-    if (regex) {
-        return regexMatches(regex, entry.message) || regexMatches(regex, entry.tag);
-    }
-
-    const normalized = filters.caseSensitive ? query : query.toLowerCase();
-    const message = filters.caseSensitive ? entry.message : entry.message.toLowerCase();
-    const tag = filters.caseSensitive ? entry.tag : entry.tag.toLowerCase();
-    return message.includes(normalized) || tag.includes(normalized);
+    return compileLogcatQuery({
+        query: filters.searchQuery,
+        useRegex: filters.useRegex,
+        caseSensitive: filters.caseSensitive,
+        selectedApp,
+    })(entry);
 }
 
-function getFilterKey(filters: LogcatFilterState): string {
+function getFilterKey(filters: LogcatFilterState, selectedApp?: string | null): string {
     return JSON.stringify({
         levels: ALL_LOG_LEVELS.filter((level) => filters.levels.has(level)),
         searchQuery: filters.searchQuery,
         useRegex: filters.useRegex,
         caseSensitive: filters.caseSensitive,
+        selectedApp: selectedApp ?? null,
     });
 }
 
@@ -92,17 +73,33 @@ function appendCapped(
 export function useFilteredLogBuffer(
     logs: LogcatEntry[],
     filters: LogcatFilterState,
+    selectedApp?: string | null,
     maxEntries = DEFAULT_MAX_ENTRIES
 ): FilteredLogBuffer {
     const [buffer, setBuffer] = useState<LogcatEntry[]>([]);
     const [matchCount, setMatchCount] = useState(0);
 
-    const key = useMemo(() => getFilterKey(filters), [filters]);
+    const key = useMemo(() => getFilterKey(filters, selectedApp), [filters, selectedApp]);
+    // Compile once per filter change; screening every appended entry must not
+    // re-parse the query.
+    const matcher = useMemo(
+        () =>
+            compileLogcatQuery({
+                query: filters.searchQuery,
+                useRegex: filters.useRegex,
+                caseSensitive: filters.caseSensitive,
+                selectedApp,
+            }),
+        // `key` covers every field of `filters` that affects matching.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [key]
+    );
     const isActive =
         filters.levels.size !== ALL_LOG_LEVELS.length || filters.searchQuery.trim().length > 0;
 
     const logsRef = useRef(logs);
     const filtersRef = useRef(filters);
+    const matcherRef = useRef(matcher);
     const lastIdRef = useRef(0);
     const keyRef = useRef('');
 
@@ -111,7 +108,8 @@ export function useFilteredLogBuffer(
     useLayoutEffect(() => {
         logsRef.current = logs;
         filtersRef.current = filters;
-    }, [logs, filters]);
+        matcherRef.current = matcher;
+    }, [logs, filters, matcher]);
 
     useLayoutEffect(() => {
         if (keyRef.current === key) {
@@ -128,7 +126,9 @@ export function useFilteredLogBuffer(
             return;
         }
 
-        const matches = currentLogs.filter((entry) => matchesLogFilters(entry, filtersRef.current));
+        const matches = currentLogs.filter(
+            (entry) => filtersRef.current.levels.has(entry.level) && matcherRef.current(entry)
+        );
         setBuffer(matches.slice(-maxEntries));
         setMatchCount(matches.length);
     }, [key, isActive, maxEntries]);
@@ -157,7 +157,9 @@ export function useFilteredLogBuffer(
             return;
         }
 
-        const matches = newEntries.filter((entry) => matchesLogFilters(entry, filtersRef.current));
+        const matches = newEntries.filter(
+            (entry) => filtersRef.current.levels.has(entry.level) && matcherRef.current(entry)
+        );
         if (matches.length === 0) {
             return;
         }

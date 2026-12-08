@@ -9,7 +9,9 @@ import {
     Pause,
     Play,
     Search,
+    TextAlignJustify,
     Trash2,
+    WrapText,
     X,
 } from 'lucide-react';
 import type { AppProcess, LogcatEntry, LogcatLevel } from '../../types';
@@ -88,6 +90,8 @@ export function EnhancedLogsPanel({
     const [appSearchQuery, setAppSearchQuery] = useState('');
     const [autoScroll, setAutoScroll] = useState(true);
     const [showRaw, setShowRaw] = useState(false);
+    const [softWrap, setSoftWrap] = useState(false);
+    const [compact, setCompact] = useState(false);
     const [dropdownPosition, setDropdownPosition] = useState({ top: 0, left: 0 });
 
     // Refs
@@ -150,7 +154,7 @@ export function EnhancedLogsPanel({
         visibleLogs: filteredLogs,
         matchCount,
         isActive: isFilterActive,
-    } = useFilteredLogBuffer(logs, filters);
+    } = useFilteredLogBuffer(logs, filters, selectedApp);
 
     // Reading a search result should not be yanked away by new rows arriving.
     // The user can re-enable auto-scroll from the status bar when done.
@@ -185,11 +189,15 @@ export function EnhancedLogsPanel({
     });
 
     const handleScroll = useCallback(() => {
-        // Auto-scroll is a user choice: only the status-bar button changes it.
-        // Deriving it from scroll position made fast log bursts (and row
-        // remeasurement) silently switch it off.
+        // Android Studio: scrolling up stops following the tail; reaching the
+        // bottom resumes it. The status-bar button toggles it explicitly.
+        const element = scrollRef.current;
+        if (element) {
+            const distance = element.scrollHeight - element.scrollTop - element.clientHeight;
+            setAutoScroll(distance <= 8);
+        }
         onVirtualScroll();
-    }, [onVirtualScroll]);
+    }, [onVirtualScroll, scrollRef]);
 
     const lastVisibleId = filteredLogs.length > 0 ? filteredLogs[filteredLogs.length - 1].id : '';
 
@@ -475,6 +483,24 @@ export function EnhancedLogsPanel({
 
                     <div className="enhanced-logs-quick-filters">
                         <button
+                            className={`enhanced-logs-quick-filter-btn ${softWrap ? 'active' : ''}`}
+                            onClick={() => setSoftWrap((value) => !value)}
+                            title={t('Wrap long log lines')}
+                            type="button"
+                        >
+                            <WrapText size={12} />
+                            {t('Soft wrap')}
+                        </button>
+                        <button
+                            className={`enhanced-logs-quick-filter-btn ${compact ? 'active' : ''}`}
+                            onClick={() => setCompact((value) => !value)}
+                            title={t('Show only tag and message')}
+                            type="button"
+                        >
+                            <TextAlignJustify size={12} />
+                            {t('Compact')}
+                        </button>
+                        <button
                             className={`enhanced-logs-quick-filter-btn ${
                                 filters.levels.size === 2 && filters.levels.has('E') ? 'active' : ''
                             }`}
@@ -534,7 +560,13 @@ export function EnhancedLogsPanel({
                         </div>
                     </div>
                 ) : (
-                    <div className="enhanced-logs-stream" ref={scrollRef} onScroll={handleScroll}>
+                    <div
+                        className={`enhanced-logs-stream${softWrap ? ' soft-wrap' : ''}${
+                            compact ? ' compact' : ''
+                        }`}
+                        ref={scrollRef}
+                        onScroll={handleScroll}
+                    >
                         <div className="enhanced-logs-stream-inner">
                             <div style={{ height: virtualWindow.paddingTop }} aria-hidden="true" />
                             {visibleRows}

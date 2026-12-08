@@ -97,6 +97,10 @@ export interface LogcatEntry {
     tid: number;
     message: string;
     raw: string;
+    /** Resolved process name (`com.foo` or `com.foo:remote`), from the host PID map. */
+    processName?: string;
+    /** Synthetic PROCESS STARTED / PROCESS ENDED divider. */
+    isMarker?: boolean;
     groupId?: string; // Used to group related entries (e.g., stack traces)
     isGroupStart?: boolean; // First entry in a group
     isStackTrace?: boolean; // This entry is part of a stack trace

@@ -14,6 +14,10 @@ export interface LogcatEntry {
     tid: number;
     message: string;
     raw: string;
+    /** Resolved process name (the `com.foo:remote` form), shown as the package column. */
+    processName?: string;
+    /** Synthetic `PROCESS STARTED` / `PROCESS ENDED` divider from Android Studio. */
+    isMarker?: boolean;
     groupId?: string; // Used to group related entries (e.g., stack traces)
     isGroupStart?: boolean; // First entry in a group
     isStackTrace?: boolean; // This entry is part of a stack trace
@@ -50,6 +54,7 @@ export class AdbLogcatService {
 
     private pidToPackage: Map<number, string> = new Map();
     private targetPackage: string | null = null;
+    private deviceId: string | null = null;
 
     // Pause and throttling state
     private isPaused = false;
@@ -126,11 +131,12 @@ export class AdbLogcatService {
         }
 
         this.targetPackage = options?.packageName || null;
+        this.deviceId = deviceId;
         this.pidToPackage.clear();
 
-        if (this.targetPackage) {
-            await this.updatePidMapping(deviceId, this.targetPackage);
-        }
+        // Resolve every running process, not only the filtered app, so the
+        // package column works without an app filter too.
+        await this.refreshProcessMap(deviceId);
 
         this.logcatProcess = spawn(AdbPathResolver.getAdbCommand(), args, { windowsHide: true });
 
@@ -184,6 +190,7 @@ export class AdbLogcatService {
         this.lineBuffer = '';
         this.currentGroupId = null;
         this.lastEntryForGrouping = null;
+        this.deviceId = null;
         if (this.throttleTimer) {
             clearTimeout(this.throttleTimer);
             this.throttleTimer = null;
@@ -245,7 +252,16 @@ export class AdbLogcatService {
     }
 
     async getRunningApps(deviceId: string): Promise<AppProcess[]> {
-        // Best-effort: parse `ps -A` last column as process name, keep only dotted names.
+        const processes = await this.listProcesses(deviceId);
+        return processes.map(({ pid, name }) => ({
+            packageName: name,
+            pid,
+            isRunning: true,
+        }));
+    }
+
+    /** `ps -A` as `{ pid, name }`; skips kernel threads and the `ps` call itself. */
+    private listProcesses(deviceId: string): Promise<{ pid: number; name: string }[]> {
         return new Promise((resolve) => {
             const adb = spawn(
                 AdbPathResolver.getAdbCommand(),
@@ -261,9 +277,8 @@ export class AdbLogcatService {
             });
 
             adb.on('close', () => {
-                const apps: AppProcess[] = [];
-                const lines = output.trim().split('\n');
-                for (const line of lines) {
+                const processes: { pid: number; name: string }[] = [];
+                for (const line of output.trim().split('\n')) {
                     const parts = line.trim().split(/\s+/);
                     if (parts.length < 2) continue;
 
@@ -271,16 +286,23 @@ export class AdbLogcatService {
                     const name = parts[parts.length - 1];
                     if (isNaN(pid) || !name) continue;
                     // Include system processes (system_server, surfaceflinger, ...):
-                    // Android Studio lists them too. Only skip kernel threads and the
-                    // `ps` call itself.
+                    // Android Studio lists them too.
                     if (name === 'ps' || name.startsWith('[')) continue;
-                    apps.push({ packageName: name, pid, isRunning: true });
+                    processes.push({ pid, name });
                 }
-                resolve(apps);
+                resolve(processes);
             });
 
             adb.on('error', () => resolve([]));
         });
+    }
+
+    private async refreshProcessMap(deviceId: string): Promise<void> {
+        const processes = await this.listProcesses(deviceId);
+        this.pidToPackage.clear();
+        for (const { pid, name } of processes) {
+            this.rememberPidMapping(pid, name);
+        }
     }
 
     async getInstalledPackages(
@@ -328,83 +350,54 @@ export class AdbLogcatService {
         }
     }
 
-    private async updatePidMapping(deviceId: string, packageName: string): Promise<void> {
-        // shortcut: pids are resolved when the stream starts; an app that restarts
-        // keeps streaming under a new pid only after the app filter is reselected.
-        // Upgrade to logcat's `--uid` filter if restarts must be followed live.
-        // `pidof` only matches the exact process name, so still parse `ps` below:
-        // subprocesses such as `pkg:remote` and processes sharing the package
-        // prefix belong to the same app and must not be filtered out.
-        const pids = await this.tryPidof(deviceId, packageName);
-        for (const pid of pids) {
-            this.pidToPackage.set(pid, packageName);
+    private detectProcessEvent(entry: LogcatEntry): 'started' | 'ended' | null {
+        if (!this.targetPackage || entry.tag !== 'ActivityManager') {
+            return null;
         }
-
-        await new Promise<void>((resolve) => {
-            const adb = spawn(
-                AdbPathResolver.getAdbCommand(),
-                ['-s', deviceId, 'shell', 'ps', '-A'],
-                {
-                    windowsHide: true,
-                }
-            );
-
-            let output = '';
-            adb.stdout.on('data', (data) => {
-                output += data.toString();
-            });
-
-            adb.on('close', () => {
-                const lines = output.trim().split('\n');
-                for (const line of lines) {
-                    const parts = line.trim().split(/\s+/);
-                    if (parts.length < 2) continue;
-                    const pid = parseInt(parts[1], 10);
-                    const name = parts[parts.length - 1];
-                    if (!isNaN(pid) && name && name.includes(packageName)) {
-                        this.pidToPackage.set(pid, name);
-                    }
-                }
-                resolve();
-            });
-
-            adb.on('error', () => resolve());
-        });
-    }
-
-    private tryPidof(deviceId: string, packageName: string): Promise<number[]> {
-        return new Promise((resolve) => {
-            const adb = spawn(
-                AdbPathResolver.getAdbCommand(),
-                ['-s', deviceId, 'shell', 'pidof', packageName],
-                {
-                    windowsHide: true,
-                }
-            );
-
-            let output = '';
-            adb.stdout.on('data', (data) => {
-                output += data.toString();
-            });
-
-            adb.on('close', () => {
-                const raw = output.trim();
-                if (!raw) return resolve([]);
-
-                const pids = raw
-                    .split(/\s+/)
-                    .map((s) => parseInt(s, 10))
-                    .filter((n) => !isNaN(n));
-                resolve(pids);
-            });
-
-            adb.on('error', () => resolve([]));
-        });
+        const message = entry.message;
+        const pkg = this.targetPackage;
+        if (message.startsWith('Start proc') && message.includes(pkg)) {
+            return 'started';
+        }
+        if (message.includes(`Process ${pkg}`) && message.includes('has died')) {
+            return 'ended';
+        }
+        if (message.startsWith('Killing') && message.includes(pkg)) {
+            return 'ended';
+        }
+        return null;
     }
 
     private processLogLine(line: string, rawLine = line): void {
         const entry = this.parseLogLine(line, rawLine);
         if (!entry) {
+            return;
+        }
+
+        const processName = this.pidToPackage.get(entry.pid);
+        if (processName) {
+            entry.processName = processName;
+        }
+
+        // Android Studio shows PROCESS ENDED / PROCESS STARTED instead of the
+        // raw ActivityManager line when the filtered app restarts.
+        const processEvent = this.detectProcessEvent(entry);
+        if (processEvent) {
+            this.queueLogEntry({
+                id: `log-${++this.logIdCounter}`,
+                timestamp: new Date(),
+                level: 'I',
+                tag: 'ActivityManager',
+                pid: 0,
+                tid: 0,
+                message: processEvent === 'started' ? 'PROCESS STARTED' : 'PROCESS ENDED',
+                raw: rawLine,
+                processName: this.targetPackage ?? undefined,
+                isMarker: true,
+            });
+            if (this.deviceId) {
+                void this.refreshProcessMap(this.deviceId);
+            }
             return;
         }
 
@@ -417,6 +410,7 @@ export class AdbLogcatService {
                     entry.message.includes(this.targetPackage)
                 ) {
                     this.rememberPidMapping(entry.pid, this.targetPackage);
+                    entry.processName = this.targetPackage;
                 } else {
                     return;
                 }

@@ -100,6 +100,7 @@ export const EnhancedLogEntryRow = memo(function EnhancedLogEntryRow({
         entry.isGroupStart ? 'is-group-start' : '',
         isGroupEnd ? 'is-group-end' : '',
         entry.isStackTrace ? 'is-stack-trace' : '',
+        entry.isMarker ? 'is-marker' : '',
     ]
         .filter(Boolean)
         .join(' ');
@@ -111,32 +112,46 @@ export const EnhancedLogEntryRow = memo(function EnhancedLogEntryRow({
             data-level={entry.level}
             data-group-id={entry.groupId}
         >
-            <div className="enhanced-log-content">
-                {showRaw ? (
-                    <div
-                        className="enhanced-log-raw-message"
-                        dangerouslySetInnerHTML={{ __html: highlightedRaw }}
-                    />
-                ) : (
-                    <>
-                        {/* Only show meta on group start or non-grouped entries */}
-                        {(!entry.groupId || entry.isGroupStart) && (
-                            <div className="enhanced-log-meta">
-                                <span className="enhanced-log-time">{formattedTime}</span>
-                                <span className="enhanced-log-tag">{entry.tag}</span>
-                                <span className="enhanced-log-pid">{t('PID: {0}', entry.pid)}</span>
-                            </div>
-                        )}
-
+            {entry.isMarker ? (
+                <div className="enhanced-log-marker-text">{entry.message}</div>
+            ) : (
+                <div className="enhanced-log-content">
+                    {showRaw ? (
                         <div
-                            className={`enhanced-log-message ${
-                                entry.isStackTrace ? 'stack-trace-line' : ''
-                            }`}
-                            dangerouslySetInnerHTML={{ __html: highlightedMessage }}
+                            className="enhanced-log-raw-message"
+                            dangerouslySetInnerHTML={{ __html: highlightedRaw }}
                         />
-                    </>
-                )}
-            </div>
+                    ) : (
+                        <>
+                            {/* Only show meta on group start or non-grouped entries */}
+                            {(!entry.groupId || entry.isGroupStart) && (
+                                <div className="enhanced-log-meta">
+                                    <span className="enhanced-log-time">{formattedTime}</span>
+                                    <span className="enhanced-log-tag">{entry.tag}</span>
+                                    <span className="enhanced-log-pid">
+                                        {t('PID: {0}', entry.pid)}
+                                    </span>
+                                    {entry.processName && (
+                                        <span
+                                            className="enhanced-log-package"
+                                            title={entry.processName}
+                                        >
+                                            {entry.processName}
+                                        </span>
+                                    )}
+                                </div>
+                            )}
+
+                            <div
+                                className={`enhanced-log-message ${
+                                    entry.isStackTrace ? 'stack-trace-line' : ''
+                                }`}
+                                dangerouslySetInnerHTML={{ __html: highlightedMessage }}
+                            />
+                        </>
+                    )}
+                </div>
+            )}
         </div>
     );
 });
