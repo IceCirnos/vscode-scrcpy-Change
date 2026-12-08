@@ -33,7 +33,7 @@ const LOG_LEVEL_INFO: Record<LogcatLevel, { label: string; color: string; priori
     F: { label: t('Fatal'), color: '#ff6b6b', priority: 5 },
 };
 
-const DEFAULT_LEVELS: LogcatLevel[] = ['D', 'I', 'W', 'E', 'F']; // all except verbose
+const DEFAULT_LEVELS: LogcatLevel[] = ALL_LOG_LEVELS; // Android Studio starts at Verbose
 
 /** Keystrokes must not re-filter 2000 entries and rebuild every row's highlight. */
 const SEARCH_DEBOUNCE_MS = 120;
@@ -232,11 +232,20 @@ export function EnhancedLogsPanel({
         });
     }, []);
 
+    // Android Studio lists running processes, not just installed third-party
+    // packages; system processes (system_server, com.android.systemui, ...) are
+    // selectable too so their logs can be filtered.
+    const availableApps = useMemo(() => {
+        const names = new Set(packages);
+        for (const app of apps) names.add(app.packageName);
+        return Array.from(names).sort((a, b) => a.localeCompare(b));
+    }, [packages, apps]);
+
     const filteredApps = useMemo(() => {
-        if (!appSearchQuery.trim()) return packages;
+        if (!appSearchQuery.trim()) return availableApps;
         const q = appSearchQuery.toLowerCase();
-        return packages.filter((pkg) => pkg.toLowerCase().includes(q));
-    }, [packages, appSearchQuery]);
+        return availableApps.filter((pkg) => pkg.toLowerCase().includes(q));
+    }, [availableApps, appSearchQuery]);
 
     const handleAppSelect = useCallback(
         (pkg: string | null, event?: React.MouseEvent) => {
@@ -291,9 +300,6 @@ export function EnhancedLogsPanel({
 
         return rows;
     }, [filteredLogs, virtualWindow, highlight, showRaw, measureRef]);
-
-    // apps is currently unused in this phase, but kept for future improvements (running app selector, etc.)
-    void apps;
 
     return (
         <div className="enhanced-logs-panel">

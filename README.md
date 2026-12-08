@@ -144,10 +144,10 @@
 
 通过独立的 ADB Logcat 工具监控日志（Shell 页面已移除 Logcat 流，避免高日志量导致页面卡住）：
 
-- **包名过滤**：只看目标应用的日志
-- **级别过滤**：Verbose、Debug、Info、Warning、Error、Fatal
+- **包名/进程过滤**：可选择已安装应用或当前运行的系统进程（如 `system_server`、`com.android.systemui`）
+- **级别过滤**：Verbose、Debug、Info、Warning、Error、Fatal，默认显示全部级别
 - **崩溃检测**：自动分组并高亮堆栈
-- **多缓冲区**：Main、System、Crash、Events
+- **多缓冲区**：默认同时读取 Main、System、Crash（与 Android Studio 默认一致），系统应用/服务日志不再缺失
 - 高频日志采用批处理与节流，并带有独立的上限缓冲和匹配计数
 - 支持原始日志开关，可查看未经格式化的 adb 原始行
 - 自动滚动由状态栏按钮单独控制，手动滚动不会被日志突发悄悄关闭
@@ -312,7 +312,7 @@ npm run compile
 也可以直接安装发布包：
 
 ```powershell
-code --install-extension "vscode-scrcpy-enhanced-1.4.7.vsix" --force
+code --install-extension "vscode-scrcpy-enhanced-1.4.8.vsix" --force
 ```
 
 ---

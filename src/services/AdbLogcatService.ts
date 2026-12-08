@@ -114,10 +114,11 @@ export class AdbLogcatService {
 
         const args = ['-s', deviceId, 'logcat', '-v', 'threadtime'];
 
-        if (options?.buffers && options.buffers.length > 0) {
-            for (const buffer of options.buffers) {
-                args.push('-b', buffer);
-            }
+        // Same default buffer set as Android Studio. `system` carries the logs
+        // from system apps and services that the main buffer does not.
+        const buffers = options?.buffers?.length ? options.buffers : ['main', 'system', 'crash'];
+        for (const buffer of buffers) {
+            args.push('-b', buffer);
         }
 
         if (options?.logLevel) {
@@ -262,15 +263,18 @@ export class AdbLogcatService {
             adb.on('close', () => {
                 const apps: AppProcess[] = [];
                 const lines = output.trim().split('\n');
-                for (const line of lines.slice(1)) {
+                for (const line of lines) {
                     const parts = line.trim().split(/\s+/);
                     if (parts.length < 2) continue;
 
                     const pid = parseInt(parts[1], 10);
                     const name = parts[parts.length - 1];
-                    if (!isNaN(pid) && name && name.includes('.')) {
-                        apps.push({ packageName: name, pid, isRunning: true });
-                    }
+                    if (isNaN(pid) || !name) continue;
+                    // Include system processes (system_server, surfaceflinger, ...):
+                    // Android Studio lists them too. Only skip kernel threads and the
+                    // `ps` call itself.
+                    if (name === 'ps' || name.startsWith('[')) continue;
+                    apps.push({ packageName: name, pid, isRunning: true });
                 }
                 resolve(apps);
             });
@@ -325,13 +329,15 @@ export class AdbLogcatService {
     }
 
     private async updatePidMapping(deviceId: string, packageName: string): Promise<void> {
-        // Prefer pidof when available; fallback to ps parsing.
+        // shortcut: pids are resolved when the stream starts; an app that restarts
+        // keeps streaming under a new pid only after the app filter is reselected.
+        // Upgrade to logcat's `--uid` filter if restarts must be followed live.
+        // `pidof` only matches the exact process name, so still parse `ps` below:
+        // subprocesses such as `pkg:remote` and processes sharing the package
+        // prefix belong to the same app and must not be filtered out.
         const pids = await this.tryPidof(deviceId, packageName);
-        if (pids.length > 0) {
-            for (const pid of pids) {
-                this.pidToPackage.set(pid, packageName);
-            }
-            return;
+        for (const pid of pids) {
+            this.pidToPackage.set(pid, packageName);
         }
 
         await new Promise<void>((resolve) => {
@@ -350,7 +356,7 @@ export class AdbLogcatService {
 
             adb.on('close', () => {
                 const lines = output.trim().split('\n');
-                for (const line of lines.slice(1)) {
+                for (const line of lines) {
                     const parts = line.trim().split(/\s+/);
                     if (parts.length < 2) continue;
                     const pid = parseInt(parts[1], 10);

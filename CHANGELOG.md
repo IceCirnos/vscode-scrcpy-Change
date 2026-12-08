@@ -6,6 +6,19 @@
 > `scrcpyEnhanced.*` prefix, and the sidebar is `scrcpyEnhancedSidebar`, so both
 > extensions can be installed and distinguished in the same VS Code.
 
+## [1.4.8] - 2026-12-08
+
+### 🪵 Logcat
+
+- Reads the `system` buffer by default alongside `main` and `crash`, matching
+  Android Studio. Logs written by system apps and services (ActivityManager,
+  PackageManager, WindowManager, ...) were previously missing entirely.
+- The app selector now also lists running system processes, not just installed
+  third-party packages, so system apps can be filtered.
+- Verbose is enabled by default, matching Android Studio's default log level.
+- Package filtering now also keeps app subprocesses (`pkg:remote`) even when
+  `pidof` finds the main process.
+
 ## [1.4.7] - 2026-12-07
 
 ### 📁 Device File Manager

@@ -158,7 +158,10 @@ export default function LogcatApp() {
                 command: 'logcat-start',
                 packageName,
                 logLevel: 'V',
-                buffers: ['main', 'crash'],
+                // Android Studio's default buffer set. Without `system`, logs from
+                // system apps/services (ActivityManager, PackageManager, ...) never
+                // reach the view even though they are readable.
+                buffers: ['main', 'system', 'crash'],
                 clear: true,
             });
         },
