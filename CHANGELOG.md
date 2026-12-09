@@ -6,6 +6,13 @@
 > `scrcpyEnhanced.*` prefix, and the sidebar is `scrcpyEnhancedSidebar`, so both
 > extensions can be installed and distinguished in the same VS Code.
 
+## [1.4.15] - 2026-12-09
+
+### 📁 Device File Manager
+
+- Fixed quick export of a folder to a new local name: the folder now lands at the
+  requested path instead of being nested inside a same-named extra directory.
+
 ## [1.4.14] - 2026-12-08
 
 ### 🪵 Logcat

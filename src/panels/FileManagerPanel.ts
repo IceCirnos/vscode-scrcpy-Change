@@ -879,16 +879,35 @@ export class FileManagerPanel {
                     message.root === true
                 );
                 if (info.isDir) {
-                    fs.mkdirSync(localTarget, { recursive: true });
+                    const sourceName =
+                        path.posix.basename(remotePath.replace(/\\/g, '/').replace(/\/+$/, '')) ||
+                        'folder';
+                    const container = targetLooksLikeDir ? localTarget : path.dirname(localTarget);
+                    const desiredName = targetLooksLikeDir
+                        ? sourceName
+                        : path.basename(localTarget);
+                    fs.mkdirSync(container, { recursive: true });
                     const result = await this._fileService.exportPath(
                         deviceId,
                         remotePath,
-                        localTarget,
+                        container,
                         true,
                         message.root === true
                     );
+                    const actual = path.join(container, sourceName);
+                    const finalPath = path.join(container, desiredName);
+                    const samePath =
+                        process.platform === 'win32'
+                            ? actual.toLowerCase() === finalPath.toLowerCase()
+                            : actual === finalPath;
+                    if (!samePath && fs.existsSync(actual)) {
+                        if (fs.existsSync(finalPath)) {
+                            throw new Error(l10n.t('Local path already exists: {0}', finalPath));
+                        }
+                        fs.renameSync(actual, finalPath);
+                    }
                     if (result) warning = result;
-                    exported.push(localTarget);
+                    exported.push(samePath ? actual : finalPath);
                     continue;
                 }
 
