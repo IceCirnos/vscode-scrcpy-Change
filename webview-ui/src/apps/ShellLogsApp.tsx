@@ -7,6 +7,7 @@ import {
     Copy,
     Loader2,
     Search,
+    ShieldCheck,
     Square,
     SquareTerminal,
     Terminal,
@@ -328,6 +329,16 @@ export default function ShellLogsApp() {
                         type="button"
                     >
                         {headerCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+                    </button>
+                    <button
+                        className="sl-btn sl-terminal-btn focus-ring"
+                        onClick={() => postMessage({ command: 'shell-adb-root' })}
+                        type="button"
+                        title={t('Run adb root once on the selected device (restarts adbd)')}
+                        disabled={!canUseDevice || shellExecuting}
+                    >
+                        <ShieldCheck size={14} />
+                        {t('ADB root')}
                     </button>
                     <button
                         className="sl-btn sl-terminal-btn focus-ring"

@@ -173,6 +173,9 @@ export class ShellLogsPanel {
             case 'shell-open-terminal':
                 this._openTerminal();
                 break;
+            case 'shell-adb-root':
+                await this._runAdbRoot();
+                break;
         }
     }
 
@@ -309,6 +312,22 @@ export class ShellLogsPanel {
                 this._activeShell = undefined;
             }
         }
+    }
+
+    /**
+     * Restart adbd as root once on the selected device. This is host-side
+     * `adb root`; the shell console cannot run it inside the device shell.
+     */
+    private async _runAdbRoot(): Promise<void> {
+        const deviceId = this._currentDeviceId;
+        if (!deviceId) {
+            void vscode.window.showWarningMessage(l10n.t('No device selected'));
+            return;
+        }
+        await this._startShellExecution('adb root', async () => ({
+            ...(await this._shellService.executeAdbCommand(deviceId, ['root'])),
+            command: 'adb root',
+        }));
     }
 
     private _stopShell(): void {

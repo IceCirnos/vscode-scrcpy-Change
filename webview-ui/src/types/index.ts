@@ -292,6 +292,7 @@ export type WebviewMessage =
     | { command: 'shell-clear-history' }
     | { command: 'shell-get-suggestions'; partial: string }
     | { command: 'shell-open-terminal' }
+    | { command: 'shell-adb-root' }
     | {
           command: 'logcat-start';
           packageName?: string;

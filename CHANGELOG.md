@@ -6,6 +6,25 @@
 > `scrcpyEnhanced.*` prefix, and the sidebar is `scrcpyEnhancedSidebar`, so both
 > extensions can be installed and distinguished in the same VS Code.
 
+## [1.4.16] - 2026-12-14
+
+### 📁 Device File Manager
+
+- Fixed root-only folder export writing adb error text into every exported file:
+  the temporary staged copy was deleted before the pull finished. The staged
+  copy is now kept until the pull completes, and a failed copy aborts the export
+  with the real error.
+- A file that `exec-out cat` could not read no longer leaves a short
+  `cat: ...` text file at the destination; the export reports the failure.
+- Root imports merge into an existing folder instead of nesting a second copy of
+  it, and a failed item no longer gets hidden behind a later item's success.
+
+### 🖥️ ADB Shell
+
+- New **ADB root** button runs `adb root` once on the selected device and shows
+  the result in the shell output. It restarts adbd, so active mirror/logcat
+  sessions disconnect and reconnect.
+
 ## [1.4.15] - 2026-12-09
 
 ### 📁 Device File Manager

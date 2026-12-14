@@ -65,6 +65,29 @@ interface SocketRegistration {
  * that failed over the socket may well have run, and re-running `rm -rf` or
  * `monkey` on the spawn path would be worse than the error.
  */
+/**
+ * `adb exec-out` exits 0 even when the remote command failed, and it merges the
+ * command's stderr into stdout - so `cat` on a missing or unreadable path ends up
+ * in the local file as a short error line instead of an error result. Refuse to
+ * hand that corrupt file to the caller.
+ * shortcut: recognizes only cat's own messages in files under 512 bytes; upgrade
+ * to a remote size comparison if another silent exec-out failure turns up.
+ */
+function silentCatFailure(localPath: string): Error | undefined {
+    try {
+        if (fs.statSync(localPath).size > 512) {
+            return undefined;
+        }
+        const text = fs.readFileSync(localPath, 'utf8').trim();
+        if (/^cat: .*: (No such file or directory|Permission denied)$/.test(text)) {
+            return new Error(text);
+        }
+    } catch {
+        // Unreadable/absent file: the regular error path reports it.
+    }
+    return undefined;
+}
+
 export class AdbCommandRunner {
     /**
      * Live device handles, keyed by nothing - a Set, because both the sidebar and
@@ -280,6 +303,12 @@ export class AdbCommandRunner {
 
                 const finalize = (): void => {
                     if (code === 0) {
+                        const failure = silentCatFailure(localPath);
+                        if (failure) {
+                            removePartialFile();
+                            reject(failure);
+                            return;
+                        }
                         resolve();
                         return;
                     }

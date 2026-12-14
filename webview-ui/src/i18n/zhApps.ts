@@ -2,6 +2,9 @@ export const zhApps: Record<string, string> = {
     '(empty)': '（空）',
     '+ New': '+ 新建',
     'ADB Logcat': 'ADB Logcat',
+    'ADB root': 'ADB root',
+    'Run adb root once on the selected device (restarts adbd)':
+        '在当前所选设备上运行一次 adb root（会重启 adbd）',
     Actions: '操作',
     Back: '后退',
     Collapse: '折叠',

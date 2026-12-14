@@ -289,16 +289,22 @@ export class DeviceFileService {
         try {
             // `cp -a` keeps the original owner/mode, which can leave the staged
             // copy unreadable to the adb sync service (it runs as `shell`). Open
-            // up read/execute bits before pulling.
+            // up read/execute bits before pulling. A failed copy must fail here:
+            // pulling a missing staged path otherwise writes adb/cat error text
+            // into every local file instead of reporting the problem.
             await this.run(
                 deviceId,
-                `rm -rf ${quote(stageRoot)}; mkdir -p ${quote(stageRoot)}; ` +
-                    `cp -a ${quote(rp)} ${quote(staged)} 2>/dev/null || ` +
-                    `cp -r ${quote(rp)} ${quote(staged)}; ` +
-                    `(chmod -R a+rX ${quote(staged)} 2>/dev/null || true)`,
+                `rm -rf ${quote(stageRoot)}; mkdir -p ${quote(stageRoot)} && ` +
+                    `{ cp -a ${quote(rp)} ${quote(staged)} 2>/dev/null || ` +
+                    `cp -r ${quote(rp)} ${quote(staged)}; } && ` +
+                    `chmod -R a+rX ${quote(staged)} 2>/dev/null; ` +
+                    `test -e ${quote(staged)}`,
                 true
             );
-            return this.pullDirectory(deviceId, staged, localTarget);
+            // `await` is required: a bare `return this.pullDirectory(...)` runs the
+            // `finally` cleanup below immediately, deleting the staged files while
+            // the pull is still reading them.
+            return await this.pullDirectory(deviceId, staged, localTarget);
         } finally {
             try {
                 await this.run(deviceId, `rm -rf ${quote(stageRoot)}`, true, COMMAND_TIMEOUT_MS);
@@ -529,7 +535,7 @@ export class DeviceFileService {
                 COMMAND_TIMEOUT_MS
             );
 
-            const stagedNames: string[] = [];
+            const staged: Array<{ name: string; isDir: boolean }> = [];
             for (const localPath of localPaths) {
                 const name = localBasename(localPath);
                 if (!name) {
@@ -537,25 +543,33 @@ export class DeviceFileService {
                 }
                 // Explicit staged path: same adb name-derivation bug as above.
                 await this.pushLocalPath(deviceId, localPath, `${stageRoot}/${name}`);
-                stagedNames.push(name);
+                staged.push({ name, isDir: fs.statSync(localPath).isDirectory() });
             }
 
-            const commands = stagedNames.map((name, index) => {
-                const staged = `${stageRoot}/${name}`;
+            // Plain `cp -r` rather than `cp -a`: the staged files are owned by
+            // `shell`, and root-only destinations usually belong to another uid
+            // (root, or an app). Match the destination directory instead.
+            //
+            // A folder is merged with `src/.` so importing it again over an
+            // existing target does not nest a second copy inside it. One command
+            // per item: joining them with `;` hides an earlier failure behind the
+            // last item's exit code.
+            for (const [index, item] of staged.entries()) {
+                const stagedPath = `${stageRoot}/${item.name}`;
                 const target =
-                    renameTarget && index === 0 ? renameTarget : joinRemotePath(dir, name);
+                    renameTarget && index === 0 ? renameTarget : joinRemotePath(dir, item.name);
                 const parent = path.posix.dirname(target);
-                // Plain `cp -r` rather than `cp -a`: the staged files are owned by
-                // `shell`, and root-only destinations usually belong to another
-                // uid (root, or an app). Match the destination directory instead.
-                return (
-                    `mkdir -p ${quote(parent)} && ` +
-                    `cp -r ${quote(staged)} ${quote(target)} && ` +
-                    `(chown -R $(stat -L -c '%u:%g' ${quote(parent)}) ${quote(target)} 2>/dev/null || true)`
+                const copy = item.isDir
+                    ? `mkdir -p ${quote(target)} && ` +
+                      `cp -r ${quote(stagedPath)}/. ${quote(target)}/`
+                    : `mkdir -p ${quote(parent)} && ` +
+                      `cp -r ${quote(stagedPath)} ${quote(target)}`;
+                await this.run(
+                    deviceId,
+                    `${copy} && ` +
+                        `(chown -R $(stat -L -c '%u:%g' ${quote(parent)}) ${quote(target)} 2>/dev/null || true)`,
+                    true
                 );
-            });
-            if (commands.length > 0) {
-                await this.run(deviceId, commands.join('; '), true);
             }
         } finally {
             try {
