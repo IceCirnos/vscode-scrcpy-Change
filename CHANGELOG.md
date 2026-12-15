@@ -6,6 +6,19 @@
 > `scrcpyEnhanced.*` prefix, and the sidebar is `scrcpyEnhancedSidebar`, so both
 > extensions can be installed and distinguished in the same VS Code.
 
+## [1.5.0] - 2026-12-15
+
+### 📶 Wireless ADB
+
+- Added **Wireless ADB** connect in the device picker: enter an IP (or `ip:port`) and run `adb connect`.
+- The entered IP is remembered for the current session only.
+- When the sidebar mirror disconnects unexpectedly and a wireless target is active, the extension retries `adb connect` and restarts mirroring every 15s, up to 3 times.
+
+### 🖥️ ADB Shell
+
+- Custom commands can run multiple steps: add `command1`, `command2`, ... after `command`; each step runs after the previous one succeeds. Single-command entries keep using `command`.
+- Example: `"command": "getprop | grep -i ro.product"` or add follow-up `command1` / `command2` steps.
+
 ## [1.4.16] - 2026-12-14
 
 ### 📁 Device File Manager

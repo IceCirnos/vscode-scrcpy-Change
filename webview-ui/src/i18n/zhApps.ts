@@ -160,4 +160,5 @@ export const zhApps: Record<string, string> = {
     'This will permanently delete {0} from the device.': '此操作将永久删除设备上的 {0}。',
     Up: '上级目录',
     var: '变量',
+    steps: '步',
 };

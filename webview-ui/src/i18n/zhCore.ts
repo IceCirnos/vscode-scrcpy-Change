@@ -41,6 +41,9 @@ export const zhCore: Record<string, string> = {
     'Connect an Android device via USB and enable USB debugging.':
         '通过 USB 连接 Android 设备并启用 USB 调试。',
     Connected: '已连接',
+    Connect: '连接',
+    'Connect over Wi-Fi': '通过 Wi-Fi 连接',
+    'Connecting…': '正在连接…',
     'Connecting...': '正在连接…',
     'Connection Lost': '连接已断开',
     Crosshair: '十字准星',
@@ -54,6 +57,8 @@ export const zhCore: Record<string, string> = {
     'Display {0}': '显示屏 {0}',
     Displays: '显示屏',
     Devices: '设备',
+    'Wireless ADB': '无线 ADB',
+    'IP:port (e.g. 192.168.1.2:5555)': 'IP:端口（例如 192.168.1.2:5555）',
     "Drag-and-drop doesn't expose file paths here. Click to browse instead.":
         '此处拖放无法获取文件路径。请点击浏览选择文件。',
     'Drop APK files here': '将 APK 文件拖放到此处',

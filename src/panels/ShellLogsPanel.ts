@@ -8,7 +8,8 @@ import { ShellExecutionOptions, ShellOutputChunk } from '../services/AdbCommandR
 import { ShellCommandConfigService } from '../services/ShellCommandConfigService';
 import {
     CustomShellCommand,
-    extractVariables,
+    extractVariablesFromCommand,
+    getCommandSteps,
     stripAdbShellPrefix,
     stripAdbShellPrefixFromString,
     substituteVariables,
@@ -119,6 +120,9 @@ export class ShellLogsPanel {
             case 'get-device-list':
                 await this._deviceManager.refreshDeviceList();
                 break;
+            case 'connect-wireless':
+                await this._connectWireless(message.ip);
+                break;
             case 'select-device':
                 await this._selectDevice(message.deviceId);
                 break;
@@ -199,6 +203,35 @@ export class ShellLogsPanel {
         this._currentDeviceId = deviceId;
         await this._deviceManager.selectDevice(deviceId);
         this._postMessage({ type: 'device-selected', deviceId });
+    }
+
+    private async _connectWireless(ip: unknown): Promise<void> {
+        const target = typeof ip === 'string' ? ip.trim() : '';
+        if (!target) {
+            this._postMessage({
+                type: 'wireless-connect-result',
+                success: false,
+                message: l10n.t('IP address is required'),
+                ip: target,
+            });
+            return;
+        }
+        try {
+            const output = await this._deviceManager.connectWireless(target);
+            this._postMessage({
+                type: 'wireless-connect-result',
+                success: true,
+                message: output || l10n.t('Connected to {0}', target),
+                ip: target,
+            });
+        } catch (error) {
+            this._postMessage({
+                type: 'wireless-connect-result',
+                success: false,
+                message: this._errorMessage(error),
+                ip: target,
+            });
+        }
     }
 
     private async _executeShellCommand(command: string, interactive = false): Promise<void> {
@@ -381,7 +414,7 @@ export class ShellLogsPanel {
      */
     private async _runCustomCommand(id: string): Promise<void> {
         const command = this._commandConfig.getCommands().find((item) => item.id === id) as
-            | CustomShellCommand
+            | (CustomShellCommand & Record<string, unknown>)
             | undefined;
         if (!command) {
             return;
@@ -391,7 +424,11 @@ export class ShellLogsPanel {
             return;
         }
 
-        const names = extractVariables(command.command);
+        const steps = getCommandSteps(command as unknown as Record<string, unknown>);
+        if (steps.length === 0) {
+            return;
+        }
+        const names = extractVariablesFromCommand(command as unknown as Record<string, unknown>);
         const values: Record<string, string> = {};
         for (const name of names) {
             const meta = command.variables?.find((variable) => variable.name === name);
@@ -411,19 +448,58 @@ export class ShellLogsPanel {
         }
 
         const deviceId = this._currentDeviceId;
-        if (Array.isArray(command.command)) {
-            const args = stripAdbShellPrefix(command.command).map((part) =>
-                substituteVariables(part, values)
-            );
-            await this._startShellExecution(args.join(' '), (options) =>
-                this._shellService.executeArgv(deviceId, args, options)
-            );
-        } else {
-            const raw = stripAdbShellPrefixFromString(substituteVariables(command.command, values));
-            await this._startShellExecution(raw, (options) =>
-                this._shellService.executeCommand(deviceId, raw, false, options)
-            );
-        }
+        const display = steps
+            .map((step) =>
+                Array.isArray(step)
+                    ? stripAdbShellPrefix(step)
+                          .map((part) => substituteVariables(part, values))
+                          .join(' ')
+                    : stripAdbShellPrefixFromString(substituteVariables(step, values))
+            )
+            .join(' && ');
+
+        await this._startShellExecution(display, async (options) => {
+            let stdout = '';
+            let stderr = '';
+            let exitCode = 0;
+            let duration = 0;
+            let stopped = false;
+            for (let i = 0; i < steps.length; i++) {
+                const step = steps[i];
+                const result = Array.isArray(step)
+                    ? await this._shellService.executeArgv(
+                          deviceId,
+                          stripAdbShellPrefix(step).map((part) =>
+                              substituteVariables(part, values)
+                          ),
+                          options
+                      )
+                    : await this._shellService.executeCommand(
+                          deviceId,
+                          stripAdbShellPrefixFromString(substituteVariables(step, values)),
+                          false,
+                          options
+                      );
+
+                if (steps.length > 1) {
+                    const sep = `$ ${result.command}`;
+                    stdout += (stdout ? '\n' : '') + sep + '\n' + result.stdout;
+                    if (result.stderr) {
+                        stderr += (stderr ? '\n' : '') + sep + '\n' + result.stderr;
+                    }
+                } else {
+                    stdout += result.stdout;
+                    stderr += result.stderr;
+                }
+                exitCode = result.exitCode;
+                duration += result.duration;
+                stopped = result.stopped === true;
+                if (result.exitCode !== 0 || result.stopped) {
+                    return { command: display, stdout, stderr, exitCode, duration, stopped };
+                }
+            }
+            return { command: display, stdout, stderr, exitCode, duration, stopped };
+        });
     }
 
     private _postShellError(command: string, message: string): void {

@@ -181,5 +181,10 @@
     "Save exported file": "保存导出的文件",
     "Select destination folder": "选择目标文件夹",
     "Some items could not be read.": "部分项目无法读取。",
-    "When exporting multiple items, choose an existing folder or end the path with a slash.": "导出多个项目时，请选择一个已存在的文件夹，或在路径末尾加上斜杠。"
+    "When exporting multiple items, choose an existing folder or end the path with a slash.": "导出多个项目时，请选择一个已存在的文件夹，或在路径末尾加上斜杠。",
+    "IP address is required": "IP 地址不能为空",
+    "Invalid IP address: {0}": "IP 地址无效：{0}",
+    "Failed to connect to {0}": "连接 {0} 失败",
+    "Connected to {0}": "已连接到 {0}",
+    "Reconnected to {0}": "已重新连接到 {0}"
 }

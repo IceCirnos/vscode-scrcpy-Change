@@ -403,4 +403,25 @@ export class DeviceManager {
         const availableDevice = devices.find((d) => d.status === 'device');
         return availableDevice?.id || null;
     }
+
+    /**
+     * Connect to a device over TCP/IP (wireless adb). `target` is `ip` or `ip:port`;
+     * adb defaults to 5555 when no port is given.
+     */
+    async connectWireless(target: string): Promise<string> {
+        const trimmed = target.trim();
+        if (!trimmed) {
+            throw new Error(l10n.t('IP address is required'));
+        }
+        if (!/^[A-Za-z0-9.\-:[\]]+$/.test(trimmed)) {
+            throw new Error(l10n.t('Invalid IP address: {0}', trimmed));
+        }
+        const result = await AdbCommandRunner.host(['connect', trimmed], 15000);
+        const output = `${result.stdout}\n${result.stderr}`.trim();
+        if (result.exitCode !== 0 || /cannot connect|failed|refused|timeout/i.test(output)) {
+            throw new Error(output || l10n.t('Failed to connect to {0}', trimmed));
+        }
+        await this.refreshDeviceList(true);
+        return output;
+    }
 }

@@ -31,11 +31,39 @@ interface ShellProgress {
     stderr: string;
 }
 
+function commandTexts(command: CustomShellCommand): string[] {
+    const out: string[] = [];
+    const push = (v: unknown) => {
+        if (typeof v === 'string') out.push(v);
+        else if (Array.isArray(v)) out.push(v.filter((x) => typeof x === 'string').join(' '));
+    };
+    const rec = command as unknown as Record<string, unknown>;
+    push(rec.command);
+    for (const key of Object.keys(rec)) {
+        if (/^command\d+$/.test(key)) push(rec[key]);
+    }
+    return out;
+}
+
 function variableCount(command: CustomShellCommand): number {
-    const text = Array.isArray(command.command) ? command.command.join(' ') : command.command;
-    return new Set(
-        Array.from(text.matchAll(/\{\{\s*([^{}]+?)\s*\}\}/g), (match) => match[1].trim())
-    ).size;
+    const names = new Set<string>();
+    for (const text of commandTexts(command)) {
+        for (const match of text.matchAll(/\{\{\s*([^{}]+?)\s*\}\}/g)) {
+            const name = match[1].trim();
+            if (name) names.add(name);
+        }
+    }
+    return names.size;
+}
+
+function commandStepCount(command: CustomShellCommand): number {
+    const rec = command as unknown as Record<string, unknown>;
+    let n = 0;
+    if (rec.command) n++;
+    for (const key of Object.keys(rec)) {
+        if (/^command\d+$/.test(key) && rec[key]) n++;
+    }
+    return n || 1;
 }
 
 async function copyToClipboard(text: string): Promise<boolean> {
@@ -64,6 +92,9 @@ export default function ShellLogsApp() {
     const [devices, setDevices] = useState<DeviceListItem[]>([]);
     const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
     const [headerCollapsed, setHeaderCollapsed] = useState(false);
+    const [wirelessIp, setWirelessIp] = useState('');
+    const [wirelessBusy, setWirelessBusy] = useState(false);
+    const [wirelessMessage, setWirelessMessage] = useState('');
 
     const [shellCommand, setShellCommand] = useState<string>('');
     const [shellResult, setShellResult] = useState<ShellCommandResult | null>(null);
@@ -93,6 +124,13 @@ export default function ShellLogsApp() {
                 break;
             case 'device-selected':
                 setSelectedDeviceId(message.deviceId);
+                break;
+            case 'wireless-connect-result':
+                setWirelessBusy(false);
+                setWirelessMessage(message.message);
+                if (message.success && message.ip) {
+                    setWirelessIp(message.ip);
+                }
                 break;
 
             case 'shell-custom-commands':
@@ -140,6 +178,17 @@ export default function ShellLogsApp() {
 
     const handleRefreshDeviceList = useCallback(
         () => postMessage({ command: 'get-device-list' }),
+        [postMessage]
+    );
+
+    const handleConnectWireless = useCallback(
+        (ip: string) => {
+            const value = ip.trim();
+            if (!value) return;
+            setWirelessBusy(true);
+            setWirelessMessage('');
+            postMessage({ command: 'connect-wireless', ip: value });
+        },
         [postMessage]
     );
 
@@ -356,6 +405,11 @@ export default function ShellLogsApp() {
                         dropdownPlacement="down"
                         onSelectDevice={handleSelectDeviceFromPicker}
                         onRefresh={handleRefreshDeviceList}
+                        wirelessIp={wirelessIp}
+                        onWirelessIpChange={setWirelessIp}
+                        onConnectWireless={handleConnectWireless}
+                        wirelessBusy={wirelessBusy}
+                        wirelessMessage={wirelessMessage}
                     />
                 </div>
             </div>
@@ -738,6 +792,7 @@ export default function ShellLogsApp() {
                                     <div className="sl-quick-list">
                                         {cmds.map((command) => {
                                             const count = variableCount(command);
+                                            const steps = commandStepCount(command);
                                             const isMatch = matchedCommandIds.has(command.id);
                                             const isLocated = highlightedCommandId === command.id;
                                             return (
@@ -765,6 +820,11 @@ export default function ShellLogsApp() {
                                                 >
                                                     <span className="sl-quick-label">
                                                         {command.label}
+                                                        {steps > 1 && (
+                                                            <span className="sl-var-badge">
+                                                                {steps} {t('steps')}
+                                                            </span>
+                                                        )}
                                                         {count > 0 && (
                                                             <span className="sl-var-badge">
                                                                 {count} {t('var')}

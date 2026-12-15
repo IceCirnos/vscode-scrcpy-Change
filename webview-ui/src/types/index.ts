@@ -84,6 +84,7 @@ export interface CustomShellCommand {
     description?: string;
     category: string;
     variables?: ShellVariableConfig[];
+    [key: `command${number}`]: string | string[] | undefined;
 }
 
 export type LogcatLevel = 'V' | 'D' | 'I' | 'W' | 'E' | 'F';
@@ -224,6 +225,7 @@ export type WebviewMessage =
     | { command: 'get-device-info' }
     | { command: 'get-device-list' }
     | { command: 'select-device'; deviceId: string }
+    | { command: 'connect-wireless'; ip: string }
     | {
           command: 'fm-list-dir';
           path: string;
@@ -333,6 +335,7 @@ export type ExtensionMessage =
     | { type: 'device-info'; info: DeviceInfo }
     | { type: 'device-list'; devices: DeviceListItem[] }
     | { type: 'device-selected'; deviceId: string }
+    | { type: 'wireless-connect-result'; success: boolean; message: string; ip: string }
     | {
           type: 'fm-dir';
           deviceId: string;

@@ -106,6 +106,9 @@ export class LogcatPanel {
             case 'get-device-list':
                 await this._deviceManager.refreshDeviceList();
                 break;
+            case 'connect-wireless':
+                await this._connectWireless(message.ip);
+                break;
             case 'select-device':
                 await this._selectDevice(message.deviceId);
                 break;
@@ -151,6 +154,35 @@ export class LogcatPanel {
         this._currentDeviceId = deviceId;
         await this._deviceManager.selectDevice(deviceId);
         this._postMessage({ type: 'device-selected', deviceId });
+    }
+
+    private async _connectWireless(ip: unknown): Promise<void> {
+        const target = typeof ip === 'string' ? ip.trim() : '';
+        if (!target) {
+            this._postMessage({
+                type: 'wireless-connect-result',
+                success: false,
+                message: l10n.t('IP address is required'),
+                ip: target,
+            });
+            return;
+        }
+        try {
+            const output = await this._deviceManager.connectWireless(target);
+            this._postMessage({
+                type: 'wireless-connect-result',
+                success: true,
+                message: output || l10n.t('Connected to {0}', target),
+                ip: target,
+            });
+        } catch (error) {
+            this._postMessage({
+                type: 'wireless-connect-result',
+                success: false,
+                message: error instanceof Error ? error.message : String(error),
+                ip: target,
+            });
+        }
     }
 
     // Logcat

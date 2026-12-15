@@ -52,6 +52,9 @@ export default function LogcatApp() {
     const [apps, setApps] = useState<AppProcess[]>([]);
     const [manuallyStopped, setManuallyStopped] = useState(false);
     const [stats, setStats] = useState<LogStats>(emptyLogStats);
+    const [wirelessIp, setWirelessIp] = useState('');
+    const [wirelessBusy, setWirelessBusy] = useState(false);
+    const [wirelessMessage, setWirelessMessage] = useState('');
 
     // Extension batches arrive every 100ms. Coalesce the rows once per UI tick,
     // but count every entry on arrival: counters must not depend on either the
@@ -89,6 +92,13 @@ export default function LogcatApp() {
                 case 'device-selected':
                     setSelectedDeviceId(message.deviceId);
                     setManuallyStopped(false);
+                    break;
+                case 'wireless-connect-result':
+                    setWirelessBusy(false);
+                    setWirelessMessage(message.message);
+                    if (message.success && message.ip) {
+                        setWirelessIp(message.ip);
+                    }
                     break;
 
                 case 'logcat-batch': {
@@ -149,6 +159,17 @@ export default function LogcatApp() {
 
     const handleRefreshDeviceList = useCallback(
         () => postMessage({ command: 'get-device-list' }),
+        [postMessage]
+    );
+
+    const handleConnectWireless = useCallback(
+        (ip: string) => {
+            const value = ip.trim();
+            if (!value) return;
+            setWirelessBusy(true);
+            setWirelessMessage('');
+            postMessage({ command: 'connect-wireless', ip: value });
+        },
         [postMessage]
     );
 
@@ -254,6 +275,11 @@ export default function LogcatApp() {
                         dropdownPlacement="down"
                         onSelectDevice={handleSelectDeviceFromPicker}
                         onRefresh={handleRefreshDeviceList}
+                        wirelessIp={wirelessIp}
+                        onWirelessIpChange={setWirelessIp}
+                        onConnectWireless={handleConnectWireless}
+                        wirelessBusy={wirelessBusy}
+                        wirelessMessage={wirelessMessage}
                     />
                 </div>
             </div>

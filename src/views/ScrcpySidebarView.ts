@@ -36,6 +36,10 @@ export class ScrcpySidebarView {
     private _lastDisplayIds: number[] = [0];
     private _wasStreamingBeforeHidden: boolean = false;
     private _isViewVisible: boolean = true;
+    private _wirelessTarget: string | null = null;
+    private _wirelessReconnectTimer: NodeJS.Timeout | null = null;
+    private _wirelessReconnectAttempts = 0;
+    private _intentionalStop = false;
     private _adbShellService: AdbShellService;
 
     // Mirrors the webview's persistent mirroring setting so the extension knows the
@@ -279,6 +283,9 @@ export class ScrcpySidebarView {
                         break;
                     case 'get-device-list':
                         await this._deviceManager?.refreshDeviceList();
+                        break;
+                    case 'connect-wireless':
+                        await this._handleConnectWireless(message.ip);
                         break;
                     case 'select-device':
                         await this._handleSelectDevice(message.deviceId);
@@ -587,6 +594,8 @@ export class ScrcpySidebarView {
         if (this._scrcpyService?.isActive()) {
             return;
         }
+        this._intentionalStop = false;
+        this._clearWirelessReconnect();
 
         this._lastDisplayIds = normalizeDisplayIds(settings?.displayIds);
 
@@ -648,9 +657,13 @@ export class ScrcpySidebarView {
                     this._deviceInfoService?.setDevice(null);
                     this._appManager?.setDevice(null);
                     this._clearVideoForwarders();
+                    if (!this._scrcpyService?.isActive()) {
+                        this._scrcpyService = null;
+                    }
                     this._view.webview.postMessage({
                         type: 'disconnected',
                     });
+                    this._scheduleWirelessReconnect();
                 },
             },
             this._extensionUri.fsPath
@@ -661,6 +674,8 @@ export class ScrcpySidebarView {
     }
 
     private _stopStreaming() {
+        this._intentionalStop = true;
+        this._clearWirelessReconnect();
         this._clearVideoForwarders();
         this._scrcpyService?.stop();
         this._scrcpyService = null;
@@ -1029,6 +1044,77 @@ export class ScrcpySidebarView {
         }
     }
 
+    private async _handleConnectWireless(ip: unknown): Promise<void> {
+        const target = typeof ip === 'string' ? ip.trim() : '';
+        if (!target) {
+            this._view.webview.postMessage({
+                type: 'error',
+                message: l10n.t('IP address is required'),
+            });
+            return;
+        }
+        this._wirelessTarget = target;
+        this._wirelessReconnectAttempts = 0;
+        try {
+            const output = await this._deviceManager?.connectWireless(target);
+            this._view.webview.postMessage({
+                type: 'wireless-connect-result',
+                success: true,
+                message: output || l10n.t('Connected to {0}', target),
+                ip: target,
+            });
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            this._view.webview.postMessage({
+                type: 'wireless-connect-result',
+                success: false,
+                message,
+                ip: target,
+            });
+        }
+    }
+
+    private _clearWirelessReconnect(): void {
+        if (this._wirelessReconnectTimer) {
+            clearTimeout(this._wirelessReconnectTimer);
+            this._wirelessReconnectTimer = null;
+        }
+        this._wirelessReconnectAttempts = 0;
+    }
+
+    private _scheduleWirelessReconnect(): void {
+        if (this._intentionalStop || !this._wirelessTarget) {
+            return;
+        }
+        if (this._wirelessReconnectAttempts >= 3 || this._wirelessReconnectTimer) {
+            return;
+        }
+        const target = this._wirelessTarget;
+        this._wirelessReconnectTimer = setTimeout(async () => {
+            this._wirelessReconnectTimer = null;
+            if (this._intentionalStop || this._scrcpyService?.isActive()) {
+                return;
+            }
+            this._wirelessReconnectAttempts += 1;
+            try {
+                await this._deviceManager?.connectWireless(target);
+                this._wirelessReconnectAttempts = 0;
+                this._view.webview.postMessage({
+                    type: 'wireless-connect-result',
+                    success: true,
+                    message: l10n.t('Reconnected to {0}', target),
+                    ip: target,
+                });
+                // Reconnect the mirror only when this wireless target is the active one.
+                if (this._deviceManager?.getCurrentDeviceId() === target) {
+                    await this._startStreaming();
+                }
+            } catch {
+                this._scheduleWirelessReconnect();
+            }
+        }, 15000);
+    }
+
     private async _handleGetAppList(refresh = false) {
         try {
             await this._appManager?.getInstalledApps(refresh);
@@ -1130,6 +1216,8 @@ export class ScrcpySidebarView {
     public dispose() {
         ScrcpySidebarView.currentView = undefined;
         this._isViewVisible = false;
+        this._intentionalStop = true;
+        this._clearWirelessReconnect();
         this._stopStreaming();
         this._deviceInfoService?.dispose();
         this._deviceInfoService = null;

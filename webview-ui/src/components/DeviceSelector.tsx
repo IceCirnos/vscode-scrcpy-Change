@@ -11,6 +11,11 @@ interface DeviceSelectorProps {
     onRefresh: () => void;
     isLoading?: boolean;
     dropdownPlacement?: DropdownPlacement;
+    wirelessIp?: string;
+    onWirelessIpChange?: (value: string) => void;
+    onConnectWireless?: (ip: string) => void;
+    wirelessBusy?: boolean;
+    wirelessMessage?: string;
 }
 
 function statusToDotClass(status: DeviceListItem['status'] | undefined) {
@@ -46,6 +51,11 @@ export const DeviceSelector = memo(function DeviceSelector({
     onRefresh,
     isLoading = false,
     dropdownPlacement = 'auto',
+    wirelessIp = '',
+    onWirelessIpChange,
+    onConnectWireless,
+    wirelessBusy = false,
+    wirelessMessage,
 }: DeviceSelectorProps) {
     const [isOpen, setIsOpen] = useState(false);
     const dropdownRef = useRef<HTMLDivElement>(null);
@@ -181,6 +191,40 @@ export const DeviceSelector = memo(function DeviceSelector({
                                     </button>
                                 );
                             })}
+                        </div>
+                    )}
+                    {onConnectWireless && onWirelessIpChange && (
+                        <div className="device-wireless">
+                            <div className="device-wireless-title">{t('Wireless ADB')}</div>
+                            <div className="device-wireless-row">
+                                <input
+                                    className="device-wireless-input focus-ring"
+                                    value={wirelessIp}
+                                    onChange={(e) => onWirelessIpChange(e.target.value)}
+                                    placeholder={t('IP:port (e.g. 192.168.1.2:5555)')}
+                                    disabled={wirelessBusy}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                            e.preventDefault();
+                                            onConnectWireless(wirelessIp);
+                                        }
+                                    }}
+                                />
+                                <button
+                                    className="device-dropdown-refresh focus-ring"
+                                    type="button"
+                                    onClick={() => onConnectWireless(wirelessIp)}
+                                    disabled={wirelessBusy || !wirelessIp.trim()}
+                                    title={t('Connect over Wi-Fi')}
+                                >
+                                    {wirelessBusy ? t('Connecting…') : t('Connect')}
+                                </button>
+                            </div>
+                            {wirelessMessage && (
+                                <div className="device-wireless-message" title={wirelessMessage}>
+                                    {wirelessMessage}
+                                </div>
+                            )}
                         </div>
                     )}
                 </div>
