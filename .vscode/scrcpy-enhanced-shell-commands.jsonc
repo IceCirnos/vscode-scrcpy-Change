@@ -1,0 +1,148 @@
+// VS Code Scrcpy Enhanced custom ADB shell commands (JSONC: comments and trailing commas allowed).
+// "command" as an array is sent as an argv list and POSIX-quoted per argument, which
+// avoids host-terminal and device-shell escaping problems. Use "command": "<text>" only
+// when you need shell operators such as | && ; or $VAR.
+// Add "command1", "command2", ... to run more commands after the previous one finishes.
+// Single-command entries keep using "command".
+//
+// Variables are written as {{name}}. Each one is prompted for in VS Code, left to right.
+// Add a "variables" entry to give an input box a prompt, placeholder or default value.
+//
+// Example (steps run in order: "command", then "command1", "command2", ...;
+// a step runs only if the previous one succeeded, and {{name}} variables are
+// shared across all steps):
+//   {
+//     "id": "device-summary",
+//     "label": "Device summary",
+//     "category": "custom",
+//     "command": ["getprop", "ro.product.model"],
+//     "command1": "getprop ro.build.version.release",
+//     "command2": "echo Check complete: {{tag}}",
+//     "variables": [
+//       { "name": "tag", "prompt": "Label for this check", "defaultValue": "device" }
+//     ]
+//   }
+{
+    "commands": [
+    {
+        "id": "device-info",
+        "label": "设备信息",
+        "description": "获取设备型号、Android 版本和 SDK",
+        "category": "info",
+        "icon": "smartphone",
+        "command": "getprop ro.product.model && getprop ro.build.version.release && getprop ro.build.version.sdk"
+    },
+    {
+        "id": "battery-info",
+        "label": "电池状态",
+        "description": "详细电池信息",
+        "category": "info",
+        "icon": "battery",
+        "command": "dumpsys battery"
+    },
+    {
+        "id": "memory-info",
+        "label": "内存占用",
+        "description": "RAM 使用信息",
+        "category": "info",
+        "icon": "memory",
+        "command": "cat /proc/meminfo | head -10"
+    },
+    {
+        "id": "storage-info",
+        "label": "存储",
+        "description": "存储使用信息",
+        "category": "info",
+        "icon": "hard-drive",
+        "command": "df -h /data /sdcard"
+    },
+    {
+        "id": "list-apps",
+        "label": "应用列表",
+        "description": "列出所有已安装的第三方应用",
+        "category": "app",
+        "icon": "package",
+        "command": "pm list packages -3"
+    },
+    {
+        "id": "running-apps",
+        "label": "正在运行的应用",
+        "description": "显示最近使用的应用",
+        "category": "app",
+        "icon": "activity",
+        "command": "dumpsys activity recents | grep \"Recent #\" | head -10"
+    },
+    {
+        "id": "current-activity",
+        "label": "当前活动",
+        "description": "显示当前前台活动",
+        "category": "app",
+        "icon": "layout",
+        "command": "dumpsys activity activities | grep mResumedActivity"
+    },
+    {
+        "id": "network-info",
+        "label": "网络信息",
+        "description": "WiFi IP 地址",
+        "category": "network",
+        "icon": "wifi",
+        "command": "ip addr show wlan0 | grep inet"
+    },
+    {
+        "id": "wifi-status",
+        "label": "WiFi 状态",
+        "description": "WiFi 连接详情",
+        "category": "network",
+        "icon": "signal",
+        "command": "dumpsys wifi | grep \"mWifiInfo\""
+    },
+    {
+        "id": "cpu-info",
+        "label": "CPU 使用率",
+        "description": "CPU 使用率快照",
+        "category": "system",
+        "icon": "cpu",
+        "command": "top -n 1 -b | head -15"
+    },
+    {
+        "id": "processes",
+        "label": "进程",
+        "description": "列出正在运行的进程",
+        "category": "system",
+        "icon": "list",
+        "command": "ps -A | head -20"
+    },
+    {
+        "id": "layout-bounds",
+        "label": "切换布局边界",
+        "description": "显示/隐藏布局边界",
+        "category": "debug",
+        "icon": "grid",
+        "command": "CUR=$(getprop debug.layout 2>/dev/null); if [ \"$CUR\" = \"true\" ]; then   setprop debug.layout false; echo \"布局边界：关闭\"; else   setprop debug.layout true; echo \"布局边界：开启\"; fi; service call activity 1599295570 >/dev/null 2>&1 || true"
+    },
+    {
+        "id": "screenshot",
+        "label": "屏幕截图",
+        "description": "截取设备屏幕截图",
+        "category": "media",
+        "icon": "camera",
+        "command": "screencap -p /sdcard/scrcpy-enhanced-screenshot.png && echo \"已保存到 /sdcard/scrcpy-enhanced-screenshot.png\""
+    },
+    {
+        "id": "screen-record-start",
+        "label": "开始录制",
+        "description": "开始屏幕录制（最长 3 分钟）",
+        "category": "media",
+        "icon": "video",
+        "command": "OUT=/sdcard/scrcpy-enhanced-recording.mp4; PIDFILE=/sdcard/.scrcpy-enhanced-screenrecord.pid; (nohup screenrecord --time-limit 180 \"$OUT\" >/dev/null 2>&1 & echo $! > \"$PIDFILE\") >/dev/null 2>&1 || (screenrecord --time-limit 180 \"$OUT\" >/dev/null 2>&1 & echo $! > \"$PIDFILE\"); echo \"录制已开始：$OUT\"; echo \"提示：运行“停止录制”可提前结束。\""
+    },
+    {
+        "id": "screen-record-stop",
+        "label": "停止录制",
+        "description": "停止屏幕录制（保存文件）",
+        "category": "media",
+        "icon": "square",
+        "command": "PIDFILE=/sdcard/.scrcpy-enhanced-screenrecord.pid; if [ -f \"$PIDFILE\" ]; then   PID=$(cat \"$PIDFILE\" 2>/dev/null);   if [ -n \"$PID\" ]; then kill -2 \"$PID\" 2>/dev/null || kill \"$PID\" 2>/dev/null; fi;   rm -f \"$PIDFILE\"; fi; (toybox pkill -2 screenrecord || pkill -2 screenrecord || killall -2 screenrecord) 2>/dev/null || true; echo \"已向 screenrecord 发送停止信号。\""
+    }
+]
+}

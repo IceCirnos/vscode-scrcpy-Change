@@ -8,7 +8,6 @@ import {
     CheckCircle2,
     ChevronDown,
     ChevronRight,
-    ChevronUp,
     Copy,
     Download,
     File as FileIcon,
@@ -354,15 +353,10 @@ export default function FileManagerApp() {
 
     const [devices, setDevices] = useState<DeviceListItem[]>([]);
     const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
-    const [headerCollapsed, setHeaderCollapsed] = useState(false);
-
     const [currentPath, setCurrentPath] = useState<string>(defaultPath);
     const [addressDraft, setAddressDraft] = useState<string>(defaultPath);
     const [entries, setEntries] = useState<DeviceFsEntry[]>([]);
     const [loading, setLoading] = useState(false);
-    const [wirelessIp, setWirelessIp] = useState('');
-    const [wirelessBusy, setWirelessBusy] = useState(false);
-    const [wirelessMessage, setWirelessMessage] = useState('');
     const [error, setError] = useState<string | undefined>(undefined);
     const [query, setQuery] = useState('');
     const [sortKey, setSortKey] = useState<SortKey>(boot.sortKey ?? 'name');
@@ -495,13 +489,6 @@ export default function FileManagerApp() {
             switch (message.type) {
                 case 'device-list':
                     setDevices(message.devices);
-                    break;
-                case 'wireless-connect-result':
-                    setWirelessBusy(false);
-                    setWirelessMessage(message.message);
-                    if (message.success && message.ip) {
-                        setWirelessIp(message.ip);
-                    }
                     break;
                 case 'device-selected': {
                     // The host re-announces the device after a webview reload.
@@ -734,17 +721,6 @@ export default function FileManagerApp() {
 
     const handleRefreshDeviceList = useCallback(
         () => postMessage({ command: 'get-device-list' }),
-        [postMessage]
-    );
-
-    const handleConnectWireless = useCallback(
-        (ip: string) => {
-            const value = ip.trim();
-            if (!value) return;
-            setWirelessBusy(true);
-            setWirelessMessage('');
-            postMessage({ command: 'connect-wireless', ip: value });
-        },
         [postMessage]
     );
 
@@ -1685,42 +1661,20 @@ export default function FileManagerApp() {
                 </div>
             )}
 
-            <div className={`fm-topbar${headerCollapsed ? ' compact' : ''}`}>
+            <div className="fm-topbar compact">
                 <div className="fm-title">
                     <div className="fm-title-badge">
                         <FolderTree size={15} />
                     </div>
-                    {!headerCollapsed && (
-                        <div className="fm-title-text">
-                            <div className="fm-title-primary">{t('Device File Manager')}</div>
-                            <div className="fm-title-secondary">
-                                {t('Browse folders on your connected Android device')}
-                            </div>
-                        </div>
-                    )}
                 </div>
 
                 <div className="fm-topbar-right">
-                    <button
-                        className="btn-icon focus-ring"
-                        title={headerCollapsed ? t('Expand') : t('Collapse')}
-                        aria-expanded={!headerCollapsed}
-                        onClick={() => setHeaderCollapsed((value) => !value)}
-                        type="button"
-                    >
-                        {headerCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
-                    </button>
                     <DeviceSelector
                         devices={devices}
                         selectedDeviceId={selectedDeviceId}
                         dropdownPlacement="down"
                         onSelectDevice={handleSelectDeviceFromPicker}
                         onRefresh={handleRefreshDeviceList}
-                        wirelessIp={wirelessIp}
-                        onWirelessIpChange={setWirelessIp}
-                        onConnectWireless={handleConnectWireless}
-                        wirelessBusy={wirelessBusy}
-                        wirelessMessage={wirelessMessage}
                     />
                     <button
                         className="fm-icon-btn focus-ring"

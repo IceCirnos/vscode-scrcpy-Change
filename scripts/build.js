@@ -17,13 +17,22 @@ function clean(dir) {
     }
 }
 
-function removeVsixFiles() {
-    const files = fs.readdirSync(root);
-    files.forEach(file => {
-        if (file.endsWith('.vsix')) {
-            console.log(`Removing old ${file}...`);
-            fs.unlinkSync(path.join(root, file));
-        }
+// Keep the previous three packaged versions (newest three existing VSIX files);
+// the new build adds one more on top of them.
+const KEEP_PREVIOUS_VERSIONS = 3;
+
+function pruneVsixFiles() {
+    const files = fs
+        .readdirSync(root)
+        .filter((file) => file.endsWith('.vsix'))
+        .map((file) => {
+            const fullPath = path.join(root, file);
+            return { file, fullPath, mtimeMs: fs.statSync(fullPath).mtimeMs };
+        })
+        .sort((a, b) => b.mtimeMs - a.mtimeMs);
+    files.slice(KEEP_PREVIOUS_VERSIONS).forEach(({ file, fullPath }) => {
+        console.log(`Removing old ${file}...`);
+        fs.unlinkSync(fullPath);
     });
 }
 
@@ -36,7 +45,7 @@ console.log('Step 1: Cleaning old build artifacts...');
 clean('dist');
 clean('out');
 clean('webview-ui/dist');
-removeVsixFiles();
+pruneVsixFiles();
 
 // Step 2: Type check
 console.log('\nStep 2: Type checking...');

@@ -6,6 +6,16 @@
 > `scrcpyEnhanced.*` prefix, and the sidebar is `scrcpyEnhancedSidebar`, so both
 > extensions can be installed and distinguished in the same VS Code.
 
+## [1.5.1] - 2026-12-23
+
+### 🛠 Fixes
+
+- Restored **Wireless ADB** on the mirror (Scrcpy) page. The mirror toolbar uses its own device dropdown (not the shared `DeviceSelector`), so the wireless connect UI added in 1.5.0 was missing there. The wireless input now has a minimum width that fits a full IP.
+- Raised the logcat header stacking order so the device selector dropdown is not covered by the filter bar.
+- Removed the wireless ADB input from File Manager, ADB Shell, and Logcat; wireless connect is available on the mirror page only.
+- File Manager, Logcat, and ADB Shell headers now default to compact mode (toggle removed).
+- ADB Shell: the sticky run/search area is opaque and full-width so scrolled command buttons cannot show through or receive clicks in gaps; small-screen spacing and control sizes tightened.
+
 ## [1.5.0] - 2026-12-15
 
 ### 📶 Wireless ADB

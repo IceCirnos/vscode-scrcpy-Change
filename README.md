@@ -312,7 +312,7 @@ npm run compile
 也可以直接安装发布包：
 
 ```powershell
-code --install-extension "vscode-scrcpy-enhanced-1.5.0.vsix" --force
+code --install-extension "vscode-scrcpy-enhanced-1.5.1.vsix" --force
 ```
 
 ---
@@ -400,6 +400,8 @@ npm run format
 # 完整发布构建：清理产物、类型检查、压缩打包、构建 Webview、生成 VSIX
 npm run build
 ```
+
+`npm run build` 打包时会保留前三个历史 VSIX 版本，更早的包会被清理；本次生成的 VSIX 额外保留。
 
 `npm run dev` 和 `npm run debug` 默认使用 `code` 命令；如需使用 Cursor，可设置 `VSCODE_CLI=cursor`。`npm run debug` 的调试端口可用 `DEBUG_PORT` 覆盖。
 

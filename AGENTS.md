@@ -13,7 +13,7 @@
 - Full check: `npm run typecheck && npm run compile:webview && npm run lint && npm run format:check`. There are no test scripts/deps and no CI config; do not assume a test harness exists.
 - `npm run compile` = esbuild extension bundle + webview build. Watch modes are separate: `npm run watch` (extension only) and `npm run watch:webview`.
 - `npm run dev` compiles then launches an Extension Development Host; `npm run debug` attaches the extension host on port 9229 (`DEBUG_PORT` overrides). `VSCODE_CLI=cursor` overrides the default `code` CLI.
-- `npm run build` is the release path: clean `dist/`, `out/`, `webview-ui/dist/`, `*.vsix`; typecheck; minified bundle; webview build; package VSIX. `npm run package:vsix` alone assumes those artifacts already exist.
+- `npm run build` is the release path: clean `dist/`, `out/`, `webview-ui/dist/`; keep the previous three VSIX versions and remove older ones; typecheck; minified bundle; webview build; package VSIX. `npm run package:vsix` alone assumes those artifacts already exist.
 
 ## Wiring that is not obvious
 

@@ -33,6 +33,7 @@ import { SettingsPanel } from './SettingsPanel';
 import { MorePanel } from './MorePanel';
 import { Tooltip } from './Tooltip';
 import { t } from '../i18n';
+import '../styles/deviceSelector.css';
 
 // One 32px button plus the 2px flex gap between toolbar buttons.
 const TOOL_SLOT_WIDTH = 34;
@@ -52,6 +53,11 @@ interface ToolbarProps {
     selectedDeviceId: string | null;
     onSelectDevice: (deviceId: string) => void;
     onRefreshDevices: () => void;
+    wirelessIp?: string;
+    onWirelessIpChange?: (value: string) => void;
+    onConnectWireless?: (ip: string) => void;
+    wirelessBusy?: boolean;
+    wirelessMessage?: string;
     toolbarPosition?: 'top' | 'bottom';
     showDeviceSkin?: boolean;
     onShowDeviceSkinChange?: (show: boolean) => void;
@@ -110,6 +116,11 @@ export const Toolbar = memo(function Toolbar({
     selectedDeviceId,
     onSelectDevice,
     onRefreshDevices,
+    wirelessIp = '',
+    onWirelessIpChange,
+    onConnectWireless,
+    wirelessBusy = false,
+    wirelessMessage,
     toolbarPosition = 'bottom',
     showDeviceSkin,
     onShowDeviceSkinChange,
@@ -484,6 +495,55 @@ export const Toolbar = memo(function Toolbar({
                                                 ))
                                             )}
                                         </div>
+                                        {onConnectWireless && onWirelessIpChange && (
+                                            <div className="device-wireless">
+                                                <div className="device-wireless-title">
+                                                    {t('Wireless ADB')}
+                                                </div>
+                                                <div className="device-wireless-row">
+                                                    <input
+                                                        className="device-wireless-input focus-ring"
+                                                        value={wirelessIp}
+                                                        onChange={(e) =>
+                                                            onWirelessIpChange(e.target.value)
+                                                        }
+                                                        placeholder={t(
+                                                            'IP:port (e.g. 192.168.1.2:5555)'
+                                                        )}
+                                                        disabled={wirelessBusy}
+                                                        onKeyDown={(e) => {
+                                                            if (e.key === 'Enter') {
+                                                                e.preventDefault();
+                                                                onConnectWireless(wirelessIp);
+                                                            }
+                                                        }}
+                                                    />
+                                                    <button
+                                                        className="device-dropdown-refresh focus-ring"
+                                                        type="button"
+                                                        onClick={() =>
+                                                            onConnectWireless(wirelessIp)
+                                                        }
+                                                        disabled={
+                                                            wirelessBusy || !wirelessIp.trim()
+                                                        }
+                                                        title={t('Connect over Wi-Fi')}
+                                                    >
+                                                        {wirelessBusy
+                                                            ? t('Connecting…')
+                                                            : t('Connect')}
+                                                    </button>
+                                                </div>
+                                                {wirelessMessage && (
+                                                    <div
+                                                        className="device-wireless-message"
+                                                        title={wirelessMessage}
+                                                    >
+                                                        {wirelessMessage}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        )}
                                     </div>
                                 )}
                             </div>

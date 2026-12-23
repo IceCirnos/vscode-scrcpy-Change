@@ -59,6 +59,9 @@ export default function MirrorApp() {
     const [error, setError] = useState<string | undefined>();
     const [deviceList, setDeviceList] = useState<DeviceListItem[]>([]);
     const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
+    const [wirelessIp, setWirelessIp] = useState('');
+    const [wirelessBusy, setWirelessBusy] = useState(false);
+    const [wirelessMessage, setWirelessMessage] = useState('');
     const [isCapturing, setIsCapturing] = useState(false);
     const [isPanning, setIsPanning] = useState(false);
     // Alt held while zoomed in: pan is one click away, so show the grab cursor
@@ -373,6 +376,13 @@ export default function MirrorApp() {
                     // scrcpy server twice) for every device change.
                     setSelectedDeviceId(message.deviceId);
                     break;
+                case 'wireless-connect-result':
+                    setWirelessBusy(false);
+                    setWirelessMessage(message.message);
+                    if (message.success && message.ip) {
+                        setWirelessIp(message.ip);
+                    }
+                    break;
 
                 case 'app-list':
                 case 'recent-apps':
@@ -479,6 +489,17 @@ export default function MirrorApp() {
         addLog('Refreshing device list...');
         postMessage({ command: 'get-device-list' });
     }, [addLog, postMessage]);
+
+    const handleConnectWireless = useCallback(
+        (ip: string) => {
+            const value = ip.trim();
+            if (!value) return;
+            setWirelessBusy(true);
+            setWirelessMessage('');
+            postMessage({ command: 'connect-wireless', ip: value });
+        },
+        [postMessage]
+    );
 
     const handleToggleDisplay = useCallback(
         (displayId: number) => {
@@ -955,6 +976,11 @@ export default function MirrorApp() {
                 selectedDeviceId={selectedDeviceId}
                 onSelectDevice={handleSelectDevice}
                 onRefreshDevices={handleRefreshDevices}
+                wirelessIp={wirelessIp}
+                onWirelessIpChange={setWirelessIp}
+                onConnectWireless={handleConnectWireless}
+                wirelessBusy={wirelessBusy}
+                wirelessMessage={wirelessMessage}
                 toolbarPosition="bottom"
                 showDeviceSkin={showDeviceSkin}
                 onShowDeviceSkinChange={handleShowDeviceSkinChange}

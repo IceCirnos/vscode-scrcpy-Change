@@ -109,29 +109,43 @@
   flex: 1;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 14px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-height: 0;
-}
-
-.sl-sticky-top {
-  position: sticky;
-  top: 0;
-  z-index: 5;
+  padding: 10px 12px;
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-height: 0;
+}
+
+/* Opaque, full-bleed sticky shell box so scrolled command buttons cannot show or
+   catch clicks in the padding/gaps around the console and search boxes. */
+.sl-sticky-top {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  isolation: isolate;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: -10px -12px 0;
+  padding: 10px 12px 8px;
   background: var(--vsc-bg);
-  padding-bottom: 2px;
+  box-shadow: 0 1px 0 var(--vsc-border);
+}
+
+.sl-sticky-top .sl-console-card {
+  background: var(--vsc-secondary);
+}
+
+.sl-sticky-top .sl-command-search {
+  background: #2a2118;
 }
 
 .sl-card {
   background: rgba(28, 33, 40, 0.55);
   border: 1px solid var(--vsc-border);
-  border-radius: 14px;
-  padding: 12px;
+  border-radius: 12px;
+  padding: 10px;
   overflow: visible;
   display: flex;
   flex-direction: column;
@@ -151,8 +165,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 10px;
-  gap: 12px;
+  margin-bottom: 8px;
+  gap: 8px;
 }
 
 .sl-card-title {
@@ -231,7 +245,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-bottom: 10px;
+  margin-bottom: 6px;
   font-size: 11px;
   color: var(--vsc-text-muted);
   cursor: pointer;
@@ -249,9 +263,10 @@
 
 .sl-shell-row {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   align-items: center;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
 }
 
 .sl-input {
@@ -369,7 +384,7 @@
   font-size: 11px;
   font-weight: 600;
   color: var(--vsc-text-muted);
-  margin: 8px 0 6px;
+  margin: 6px 0 4px;
 }
 
 .sl-quick {
@@ -400,11 +415,11 @@
 .sl-quick-btn {
   text-align: left;
   border: 1px solid var(--vsc-border);
-  border-radius: 12px;
+  border-radius: 10px;
   background: rgba(22, 27, 34, 0.55);
-  padding: 8px 10px;
+  padding: 6px 8px;
   cursor: pointer;
-  min-height: 52px;
+  min-height: 44px;
   scroll-margin-top: 240px;
 }
 
@@ -622,6 +637,131 @@
   .sl-output-meta-right {
     width: 100%;
     justify-content: space-between;
+  }
+}
+
+@media (max-width: 520px) {
+  .sl-topbar.compact {
+    padding: 4px 8px;
+  }
+
+  .sl-topbar-right {
+    gap: 4px;
+  }
+
+  .sl-topbar-right .device-selector {
+    flex: 1 1 120px;
+    min-width: 70px;
+  }
+
+  .sl-terminal-btn {
+    height: 28px;
+    padding: 0 6px;
+    gap: 4px;
+    font-size: 11px;
+    border-radius: 8px;
+  }
+
+  .sl-body {
+    padding: 8px;
+    gap: 8px;
+  }
+
+  .sl-sticky-top {
+    margin: -8px -8px 0;
+    padding: 8px 8px 6px;
+    gap: 6px;
+  }
+
+  .sl-card {
+    padding: 8px;
+    border-radius: 10px;
+  }
+
+  .sl-card-header {
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+
+  .sl-config-actions {
+    gap: 4px;
+  }
+
+  .sl-config-actions .sl-btn {
+    height: 24px;
+    padding: 0 6px;
+    font-size: 10px;
+  }
+
+  .sl-input {
+    height: 30px;
+    font-size: 11px;
+  }
+
+  .sl-btn {
+    height: 28px;
+    padding: 0 8px;
+    gap: 5px;
+    font-size: 11px;
+    border-radius: 8px;
+  }
+
+  .sl-shell-mode {
+    margin-bottom: 4px;
+    font-size: 10px;
+  }
+
+  .sl-shell-row {
+    gap: 4px;
+    margin-bottom: 6px;
+  }
+
+  .sl-suggestions {
+    gap: 4px;
+    margin-bottom: 6px;
+  }
+
+  .sl-suggestion {
+    padding: 4px 8px;
+    font-size: 10px;
+  }
+
+  .sl-command-search {
+    padding: 6px 8px;
+    gap: 6px;
+  }
+
+  .sl-quick {
+    padding: 6px;
+  }
+
+  .sl-quick-group {
+    margin-bottom: 6px;
+  }
+
+  .sl-quick-btn {
+    min-height: 0;
+    padding: 5px 7px;
+  }
+
+  .sl-quick-desc {
+    display: none;
+  }
+
+  .sl-history-item {
+    padding: 6px 8px;
+    font-size: 11px;
+  }
+
+  .sl-console-card .sl-output {
+    max-height: min(26vh, 210px);
+    padding: 8px;
+  }
+
+  .sl-console-card .sl-pre {
+    max-height: min(14vh, 120px);
+    padding: 8px;
   }
 }
 

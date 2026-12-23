@@ -2,8 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import {
     Check,
-    ChevronDown,
-    ChevronUp,
     Copy,
     Loader2,
     Search,
@@ -91,10 +89,6 @@ async function copyToClipboard(text: string): Promise<boolean> {
 export default function ShellLogsApp() {
     const [devices, setDevices] = useState<DeviceListItem[]>([]);
     const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
-    const [headerCollapsed, setHeaderCollapsed] = useState(false);
-    const [wirelessIp, setWirelessIp] = useState('');
-    const [wirelessBusy, setWirelessBusy] = useState(false);
-    const [wirelessMessage, setWirelessMessage] = useState('');
 
     const [shellCommand, setShellCommand] = useState<string>('');
     const [shellResult, setShellResult] = useState<ShellCommandResult | null>(null);
@@ -124,13 +118,6 @@ export default function ShellLogsApp() {
                 break;
             case 'device-selected':
                 setSelectedDeviceId(message.deviceId);
-                break;
-            case 'wireless-connect-result':
-                setWirelessBusy(false);
-                setWirelessMessage(message.message);
-                if (message.success && message.ip) {
-                    setWirelessIp(message.ip);
-                }
                 break;
 
             case 'shell-custom-commands':
@@ -178,17 +165,6 @@ export default function ShellLogsApp() {
 
     const handleRefreshDeviceList = useCallback(
         () => postMessage({ command: 'get-device-list' }),
-        [postMessage]
-    );
-
-    const handleConnectWireless = useCallback(
-        (ip: string) => {
-            const value = ip.trim();
-            if (!value) return;
-            setWirelessBusy(true);
-            setWirelessMessage('');
-            postMessage({ command: 'connect-wireless', ip: value });
-        },
         [postMessage]
     );
 
@@ -354,31 +330,14 @@ export default function ShellLogsApp() {
 
     return (
         <div className="sl-root">
-            <div className={`sl-topbar${headerCollapsed ? ' compact' : ''}`}>
+            <div className="sl-topbar compact">
                 <div className="sl-title">
                     <div className="sl-title-badge">
                         <Terminal size={14} />
                     </div>
-                    {!headerCollapsed && (
-                        <div className="sl-title-text">
-                            <div className="sl-title-primary">{t('ADB Shell')}</div>
-                            <div className="sl-title-secondary">
-                                {t('Run shell commands, take screenshots, record screen, and more')}
-                            </div>
-                        </div>
-                    )}
                 </div>
 
                 <div className="sl-topbar-right">
-                    <button
-                        className="btn-icon focus-ring"
-                        title={headerCollapsed ? t('Expand') : t('Collapse')}
-                        aria-expanded={!headerCollapsed}
-                        onClick={() => setHeaderCollapsed((value) => !value)}
-                        type="button"
-                    >
-                        {headerCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
-                    </button>
                     <button
                         className="sl-btn sl-terminal-btn focus-ring"
                         onClick={() => postMessage({ command: 'shell-adb-root' })}
@@ -405,11 +364,6 @@ export default function ShellLogsApp() {
                         dropdownPlacement="down"
                         onSelectDevice={handleSelectDeviceFromPicker}
                         onRefresh={handleRefreshDeviceList}
-                        wirelessIp={wirelessIp}
-                        onWirelessIpChange={setWirelessIp}
-                        onConnectWireless={handleConnectWireless}
-                        wirelessBusy={wirelessBusy}
-                        wirelessMessage={wirelessMessage}
                     />
                 </div>
             </div>

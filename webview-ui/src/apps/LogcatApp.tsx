@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Activity, AlertTriangle, ChevronDown, ChevronUp } from 'lucide-react';
+import { Activity, AlertTriangle } from 'lucide-react';
 // Imported by path, not through the barrel: the barrel drags Toolbar, VideoCanvas
 // and the rest into this view's chunk and undoes the code split.
 import { DeviceSelector } from '../components/DeviceSelector';
@@ -11,7 +11,6 @@ import type {
     LogcatEntry,
     LogcatLevel,
 } from '../types';
-import { t } from '../i18n';
 import { EnhancedLogsPanel } from '../components/logs/EnhancedLogsPanel';
 import { LogcatErrorBoundary } from '../components/logs/LogcatErrorBoundary';
 import '../styles/logs.css';
@@ -42,7 +41,6 @@ function emptyLogStats(): LogStats {
 export default function LogcatApp() {
     const [devices, setDevices] = useState<DeviceListItem[]>([]);
     const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
-    const [headerCollapsed, setHeaderCollapsed] = useState(false);
 
     const [logcatRunning, setLogcatRunning] = useState(false);
     const [logcatError, setLogcatError] = useState<string | undefined>(undefined);
@@ -52,9 +50,6 @@ export default function LogcatApp() {
     const [apps, setApps] = useState<AppProcess[]>([]);
     const [manuallyStopped, setManuallyStopped] = useState(false);
     const [stats, setStats] = useState<LogStats>(emptyLogStats);
-    const [wirelessIp, setWirelessIp] = useState('');
-    const [wirelessBusy, setWirelessBusy] = useState(false);
-    const [wirelessMessage, setWirelessMessage] = useState('');
 
     // Extension batches arrive every 100ms. Coalesce the rows once per UI tick,
     // but count every entry on arrival: counters must not depend on either the
@@ -92,13 +87,6 @@ export default function LogcatApp() {
                 case 'device-selected':
                     setSelectedDeviceId(message.deviceId);
                     setManuallyStopped(false);
-                    break;
-                case 'wireless-connect-result':
-                    setWirelessBusy(false);
-                    setWirelessMessage(message.message);
-                    if (message.success && message.ip) {
-                        setWirelessIp(message.ip);
-                    }
                     break;
 
                 case 'logcat-batch': {
@@ -162,17 +150,6 @@ export default function LogcatApp() {
         [postMessage]
     );
 
-    const handleConnectWireless = useCallback(
-        (ip: string) => {
-            const value = ip.trim();
-            if (!value) return;
-            setWirelessBusy(true);
-            setWirelessMessage('');
-            postMessage({ command: 'connect-wireless', ip: value });
-        },
-        [postMessage]
-    );
-
     const handleStartStreaming = useCallback(
         (packageName?: string) => {
             setLogcatError(undefined);
@@ -227,31 +204,14 @@ export default function LogcatApp() {
 
     return (
         <div className="logcat-root">
-            <div className={`logcat-header${headerCollapsed ? ' compact' : ''}`}>
+            <div className="logcat-header compact">
                 <div className="logcat-title-section">
                     <div className="logcat-icon-badge">
                         <Activity size={18} />
                     </div>
-                    {!headerCollapsed && (
-                        <div className="logcat-title-content">
-                            <h1 className="logcat-title">{t('ADB Logcat')}</h1>
-                            <p className="logcat-subtitle">
-                                {t('Real-time Android device logs with filtering and search')}
-                            </p>
-                        </div>
-                    )}
                 </div>
 
                 <div className="logcat-header-actions">
-                    <button
-                        className="btn-icon focus-ring"
-                        title={headerCollapsed ? t('Expand') : t('Collapse')}
-                        aria-expanded={!headerCollapsed}
-                        onClick={() => setHeaderCollapsed((value) => !value)}
-                        type="button"
-                    >
-                        {headerCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
-                    </button>
                     {logcatRunning && (
                         <div className="logcat-stats">
                             {stats.errors > 0 && (
@@ -275,11 +235,6 @@ export default function LogcatApp() {
                         dropdownPlacement="down"
                         onSelectDevice={handleSelectDeviceFromPicker}
                         onRefresh={handleRefreshDeviceList}
-                        wirelessIp={wirelessIp}
-                        onWirelessIpChange={setWirelessIp}
-                        onConnectWireless={handleConnectWireless}
-                        wirelessBusy={wirelessBusy}
-                        wirelessMessage={wirelessMessage}
                     />
                 </div>
             </div>

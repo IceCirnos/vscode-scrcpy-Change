@@ -262,7 +262,7 @@
 
 .device-wireless-input {
   flex: 1;
-  min-width: 0;
+  min-width: 170px;
   height: 28px;
   padding: 0 8px;
   border-radius: 6px;

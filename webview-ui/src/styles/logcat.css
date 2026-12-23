@@ -12,10 +12,10 @@
 /* ===== Header ===== */
 
 .logcat-header {
-  /* backdrop-filter makes this a stacking context; without an explicit z-index
-     the later body paints over the device dropdown. */
+  /* backdrop-filter makes this a stacking context; keep this above the filter
+     bar's z-index 10 so the device dropdown is never painted underneath it. */
   position: relative;
-  z-index: 10;
+  z-index: 100;
   display: flex;
   align-items: center;
   justify-content: space-between;
